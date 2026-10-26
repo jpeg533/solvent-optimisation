@@ -1,0 +1,15 @@
+SolventSystem,ProportionSolvent1,ProportionSolvent2,DifferenceProperty1,DifferenceProperty2,DifferenceProperty3
+Benzene/1-Nitropropane,0.116,0.884,-0.491,-0.229,0.193
+t-Butyl Acetate/Propylene Carbonate,0.489,0.511,0.257,-0.086,0.128
+n-Butyl Propionate/Propylene Carbonate,0.558,0.442,0.3,-0.076,0.205
+Chlorobenzene/1-Nitropropane,0.167,0.833,-0.298,-0.139,0.014
+Cyclohexane/gamma-Butyrolactone (GBL),0.337,0.663,0.295,-0.101,0.071
+Ethylene Carbonate/Isophorone,0.227,0.773,-0.073,0.005,0.123
+Ethylene Carbonate/d-Limonene,0.468,0.532,0.274,0.006,-0.226
+Ethylene Carbonate/Methyl Oleate,0.411,0.589,-0.36,0.063,-0.153
+gamma-Butyrolactone (GBL)/Heptane,0.668,0.332,-0.195,-0.004,0.046
+gamma-Butyrolactone (GBL)/Hexane,0.67,0.33,-0.323,0.023,0.059
+gamma-Butyrolactone (GBL)/Methyl Cyclohexane,0.653,0.347,0.007,-0.254,0.281
+Iso-Butyl Isobutyrate/Propylene Carbonate,0.466,0.534,0.415,-0.189,-0.007
+Methyl Ethyl Ketone (MEK)/Propylene Carbonate,0.748,0.252,-0.292,0.168,-0.052
+n-Propyl Propanoate/Propylene Carbonate,0.561,0.439,0.174,-0.059,0.098

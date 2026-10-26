@@ -12,6 +12,8 @@ venv/
 
 # Tooling caches
 .pytest_cache/
+.coverage
+htmlcov/
 .ruff_cache/
 .ipynb_checkpoints/
 

@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+xfail_strict = true
+
+[tool.coverage.run]
+branch = true
+# The default "ctrace" core segfaults under Python 3.14 partway through this suite.
+core = "sysmon"
+
+[tool.coverage.report]
+show_missing = true
