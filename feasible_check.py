@@ -13,9 +13,11 @@ class FeasibleRegion:
         self.A_eq = np.ones((1, self.mat.shape[0]))
         self.b_eq = np.array([1])
 
-    def check_feasibility(self):
+        self.res = None
+
+    def _is_feasible(self):
         c = np.zeros(self.mat.shape[0])
-        res = linprog(
+        self.res = linprog(
             c,                               # 0 objective function (we just want to check feasibility)
             A_ub=self.A_ub, b_ub=self.b_ub,  # tolerance bounding box of target vector
             A_eq=self.A_eq, b_eq=self.b_eq,
@@ -23,7 +25,29 @@ class FeasibleRegion:
             method='highs'
         )
 
-        if res.success:
-            return True, res.x
+        if self.res.success:
+            return True
+        else:
+            return False
+
+    def check_solution(self, solution_vector):
+        # TODO: Add checks for dimension
+
+        # Check convex combination:
+        if not (np.all(solution_vector >= 0) and np.isclose(np.sum(solution_vector), 1)):
+            return False
+        
+        # Check within tolerance:
+        elif not np.all(np.abs(self.mat.T @ solution_vector - self.targ_vec) <= self.tol):
+            return False
+        else:
+            return True
+
+    def solve_and_check(self):
+        if self._is_feasible():
+            sol = self.res.x
+            if self.check_solution(sol):
+                return True, sol
         else:
             return False, None
+
