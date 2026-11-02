@@ -2,7 +2,7 @@ import numpy as np
 from scipy.optimize import linprog
 
 
-class FeasibleRegion:
+class SolventOptimiser:
     def __init__(self, solvent_matrix, target_vector, tolerance):
         self.mat = solvent_matrix
         self.targ_vec = target_vector
@@ -23,7 +23,7 @@ class FeasibleRegion:
             A_ub=self.A_ub, b_ub=self.b_ub,  # tolerance bounding box of target vector
             A_eq=self.A_eq, b_eq=self.b_eq,
             bounds=(0, None),
-            method='highs'
+            method='highs-ds'
         )
 
         self.is_feasible = self.res.success
@@ -41,4 +41,5 @@ class FeasibleRegion:
             return False
         else:
             return True
+
 
