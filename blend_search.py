@@ -1,0 +1,269 @@
+"""Find solvent blends whose properties match a target within a tolerance.
+
+Properties are divided by their tolerance, so the tolerance box becomes |residual| <= 1 for every
+property and the loss ||residual||^2 weights each property by 1 / tolerance.
+
+Typical use:
+    problem = Problem(names, solvent_matrix, target, tolerance)
+    if is_feasible(problem):
+        best = find_optimal_blend(problem, enforce_box=True)
+    pairs = find_pair_blends(problem)
+    triples = find_triple_blends(problem, pairs)
+"""
+from dataclasses import dataclass, field
+from itertools import combinations
+
+import numpy as np
+from scipy.optimize import linprog, minimize
+
+WEIGHT_EPS = 1e-9  # weights at or below this count as zero
+BOX_SLACK = 1e-6   # numerical slack when testing |residual| <= 1
+
+
+@dataclass(frozen=True, eq=False)
+class Problem:
+    names: list
+    solvent_matrix: np.ndarray  # (n_solvents, n_properties), original units
+    target: np.ndarray          # (n_properties,)
+    tolerance: np.ndarray       # (n_properties,), strictly positive
+    scaled_solvents: np.ndarray = field(init=False)
+    scaled_target: np.ndarray = field(init=False)
+
+    def __post_init__(self):
+        matrix = np.asarray(self.solvent_matrix, dtype=float)
+        target = np.asarray(self.target, dtype=float)
+        tolerance = np.asarray(self.tolerance, dtype=float)
+
+        if matrix.ndim != 2 or target.shape != (matrix.shape[1],) or tolerance.shape != target.shape:
+            raise ValueError("solvent_matrix must be (n_solvents, n_properties); target and tolerance (n_properties,).")
+        if len(self.names) != len(matrix):
+            raise ValueError("Need one name per solvent.")
+        if np.isnan(matrix).any() or np.isnan(target).any() or np.isnan(tolerance).any():
+            raise ValueError("Inputs must not contain NaN.")
+        if (tolerance <= 0).any():
+            raise ValueError("Tolerances must be greater than zero.")
+
+        object.__setattr__(self, "solvent_matrix", matrix)
+        object.__setattr__(self, "target", target)
+        object.__setattr__(self, "tolerance", tolerance)
+        object.__setattr__(self, "scaled_solvents", matrix / tolerance)
+        object.__setattr__(self, "scaled_target", target / tolerance)
+
+    @property
+    def n_solvents(self):
+        return len(self.solvent_matrix)
+
+    @property
+    def n_properties(self):
+        return self.solvent_matrix.shape[1]
+
+
+@dataclass(frozen=True, eq=False)
+class Blend:
+    indices: tuple            # solvents used (row numbers of the solvent matrix)
+    weights: np.ndarray       # fraction of each solvent in `indices`, sums to 1
+    properties: np.ndarray    # blended properties, original units
+    loss: float               # squared tolerance-scaled distance from the target
+    in_tolerance: bool
+
+
+@dataclass(frozen=True, eq=False)
+class ComboResult:
+    within_tolerance: list    # Blends inside the tolerance box, best first
+    closest: Blend | None     # smallest loss over all subsets of this size, inside the box or not
+
+
+def _make_blend(problem, indices, weights):
+    scaled_point = weights @ problem.scaled_solvents[list(indices)]
+    residual = scaled_point - problem.scaled_target
+    return Blend(
+        indices=tuple(int(i) for i in indices),
+        weights=weights,
+        properties=scaled_point * problem.tolerance,
+        loss=float(residual @ residual),
+        in_tolerance=bool(np.abs(residual).max() <= 1 + BOX_SLACK),
+    )
+
+
+# --- Solvers on a subset of solvents. B is (k, n_properties) scaled solvents, t the scaled target. ---
+
+def _box_lp(B, t):
+    """Weights of any blend of the rows of B inside the tolerance box, or None if there isn't one."""
+    k = len(B)
+    res = linprog(
+        np.zeros(k),
+        A_ub=np.vstack([B.T, -B.T]), b_ub=np.r_[t + 1, 1 - t],
+        A_eq=np.ones((1, k)), b_eq=[1],
+        bounds=(0, None), method="highs",
+    )
+    if res.status == 2:  # infeasible
+        return None
+    if not res.success:
+        raise RuntimeError(f"Solver failed: {res.message}")
+    return res.x
+
+
+def _solve_qp(B, t, enforce_box, start=None):
+    """Minimise ||B.T @ w - t||^2 over the simplex, and inside the tolerance box if enforce_box."""
+    k = len(B)
+    constraints = [{"type": "eq", "fun": lambda w: w.sum() - 1, "jac": lambda w: np.ones(k)}]
+    if enforce_box:
+        constraints.append({
+            "type": "ineq",
+            "fun": lambda w: np.r_[t + 1 - B.T @ w, B.T @ w - (t - 1)],
+            "jac": lambda w: np.vstack([-B.T, B.T]),
+        })
+    uniform = np.full(k, 1 / k)
+    # SLSQP can fail from a start on the edge of the box, so fall back to other starting points
+    starts = [uniform] if start is None else [start, uniform, (start + uniform) / 2]
+    for x0 in starts:
+        # SLSQP's ftol is absolute, so normalise the loss or it fails to converge when the target is far away
+        scale = max(np.sum((B.T @ x0 - t) ** 2), 1.0)
+        res = minimize(
+            lambda w: np.sum((B.T @ w - t) ** 2) / scale,
+            x0,
+            jac=lambda w: 2 * B @ (B.T @ w - t) / scale,
+            bounds=[(0, None)] * k, constraints=constraints,
+            method="SLSQP", options={"ftol": 1e-12, "maxiter": 500},
+        )
+        if res.success:
+            weights = np.clip(res.x, 0, None)
+            return weights / weights.sum()
+    raise RuntimeError(f"Solver failed: {res.message}")
+
+
+def _reduce_support(B, weights, max_size):
+    """Caratheodory: shift weight along an affine dependence until at most max_size solvents remain.
+
+    The blended point B.T @ weights is unchanged, so its loss and tolerance status are too.
+    """
+    weights = weights.copy()
+    support = np.flatnonzero(weights > WEIGHT_EPS)
+    while len(support) > max_size:
+        # v satisfies sum(v_i * B_i) = 0 and sum(v_i) = 0, so it has both positive and negative entries
+        A = np.vstack([B[support].T, np.ones(len(support))])
+        v = np.linalg.svd(A)[2][-1]
+        positive = v > WEIGHT_EPS
+        steps = weights[support][positive] / v[positive]
+        weights[support] -= steps.min() * v
+        weights[support[positive][steps.argmin()]] = 0
+        weights[weights <= WEIGHT_EPS] = 0
+        support = np.flatnonzero(weights)
+    weights[weights <= WEIGHT_EPS] = 0
+    return weights / weights.sum()
+
+
+# --- Public API ---
+
+def is_feasible(problem):
+    """True if some blend of the solvents is inside the tolerance box."""
+    return _box_lp(problem.scaled_solvents, problem.scaled_target) is not None
+
+
+def find_optimal_blend(problem, enforce_box):
+    """Blend closest to the target using at most n_properties + 1 solvents.
+
+    With enforce_box the blend must be inside the tolerance box (check is_feasible first).
+    """
+    B, t = problem.scaled_solvents, problem.scaled_target
+    start = None
+    if enforce_box:
+        start = _box_lp(B, t)
+        if start is None:
+            raise ValueError("No blend is within tolerance; use enforce_box=False for the closest blend.")
+
+    weights = _reduce_support(B, _solve_qp(B, t, enforce_box, start), max_size=problem.n_properties + 1)
+    support = np.flatnonzero(weights > 0)
+    return _make_blend(problem, support, weights[support])
+
+
+def find_pair_blends(problem):
+    """Every pair of solvents with a blend inside the tolerance box, plus the closest pair. Closed form."""
+    B, t = problem.scaled_solvents, problem.scaled_target
+    if problem.n_solvents < 2:
+        return ComboResult([], None)
+
+    i, j = np.triu_indices(problem.n_solvents, k=1)
+    a, b = B[i], B[j]
+    d = a - b  # blend = b + w * d, where w is the fraction of solvent i
+
+    # Unboxed optimum: closest point to the target on the segment
+    dd = (d * d).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w_closest = np.where(dd > 0, np.clip(((t - b) * d).sum(axis=1) / dd, 0, 1), 1.0)
+    residual = b + w_closest[:, None] * d - t
+    loss = (residual ** 2).sum(axis=1)
+
+    # Range of w keeping every property inside the box: t - 1 <= b + w * d <= t + 1
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at_lower, at_upper = (t - 1 - b) / d, (t + 1 - b) / d
+    w_low = np.where(d > 0, at_lower, np.where(d < 0, at_upper, -np.inf)).max(axis=1)
+    w_high = np.where(d > 0, at_upper, np.where(d < 0, at_lower, np.inf)).min(axis=1)
+    w_low, w_high = np.maximum(w_low, 0), np.minimum(w_high, 1)
+    fixed_outside_box = ((d == 0) & (np.abs(b - t) > 1 + BOX_SLACK)).any(axis=1)  # same value in a property, out of the box
+    feasible = (w_low <= w_high + BOX_SLACK) & ~fixed_outside_box
+
+    def pair_blend(k, w):
+        return _make_blend(problem, (i[k], j[k]), np.array([w, 1 - w]))
+
+    within = []
+    for k in np.flatnonzero(feasible):
+        within.append(pair_blend(k, min(max(w_closest[k], w_low[k]), w_high[k])))
+    within.sort(key=lambda blend: blend.loss)
+
+    best = loss.argmin()
+    return ComboResult(within, pair_blend(best, w_closest[best]))
+
+
+def find_triple_blends(problem, pairs):
+    """Triples with a blend inside the tolerance box, plus the closest triple.
+
+    Triples containing a pair already in `pairs.within_tolerance` are left out, and blends that
+    don't use all three solvents are dropped.
+    """
+    B, t = problem.scaled_solvents, problem.scaled_target
+    n_solvents = problem.n_solvents
+    if n_solvents < 3:
+        return ComboResult([], None)
+
+    triples = np.array(list(combinations(range(n_solvents), 3)))
+
+    # The blend lies inside the bounding box of its solvents, which bounds both reachability and loss
+    corners = B[triples]
+    gap = np.maximum(np.maximum(corners.min(axis=1) - t, t - corners.max(axis=1)), 0)
+    loss_bound = (gap ** 2).sum(axis=1)
+    can_reach_box = gap.max(axis=1) <= 1 + BOX_SLACK
+
+    pair_ok = np.zeros((n_solvents, n_solvents), dtype=bool)
+    for blend in pairs.within_tolerance:
+        pair_ok[blend.indices[0], blend.indices[1]] = pair_ok[blend.indices[1], blend.indices[0]] = True
+    contains_pair = pair_ok[triples[:, 0], triples[:, 1]] | pair_ok[triples[:, 0], triples[:, 2]] | pair_ok[triples[:, 1], triples[:, 2]]
+
+    unboxed = {}  # triple number -> Blend, shared by the two searches below
+
+    def unboxed_blend(k):
+        if k not in unboxed:
+            unboxed[k] = _make_blend(problem, triples[k], _solve_qp(B[triples[k]], t, enforce_box=False))
+        return unboxed[k]
+
+    closest = None
+    for k in np.argsort(loss_bound):
+        if closest is not None and loss_bound[k] >= closest.loss:
+            break
+        blend = unboxed_blend(k)
+        if closest is None or blend.loss < closest.loss:
+            closest = blend
+
+    within = []
+    for k in np.flatnonzero(can_reach_box & ~contains_pair):
+        blend = unboxed_blend(k)
+        if not blend.in_tolerance:
+            start = _box_lp(B[triples[k]], t)
+            if start is None:
+                continue
+            blend = _make_blend(problem, triples[k], _solve_qp(B[triples[k]], t, enforce_box=True, start=start))
+        if blend.in_tolerance and blend.weights.min() > WEIGHT_EPS:
+            within.append(blend)
+    within.sort(key=lambda blend: blend.loss)
+
+    return ComboResult(within, closest)
