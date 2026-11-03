@@ -1,14 +1,30 @@
 import itertools
-
 import numpy as np
 import pandas as pd
 from scipy import optimize
 from functools import partial
 
 
-def objective_func(x, mat, target, weights):
-    approx = x @ mat
-    return np.sum(weights * (approx - target)**2)  # sum of component-wise squared difference
+def l2_norm(x):
+    """
+    Calculate the L2 norm of a vector.
+    """
+    return np.linalg.norm(x, ord=2)
+
+
+def l1_norm(x):
+    """
+    Calculate the L1 norm of a vector.
+    """
+    return np.linalg.norm(x, ord=1)
+
+
+def objective_func(x, mat, target, norm: func = l2_norm, weights=None):
+    diff = x @ mat - target
+    if not weights:
+        weights = np.ones_like(diff)
+
+    return norm(weights * diff)  # weighted norm of the difference between approximation and target
 
 
 def get_weights(tolerance):
@@ -17,6 +33,32 @@ def get_weights(tolerance):
     return normalised_weights
 
 
+def optimise(mat, target, tolerance):
+    m = mat.shape[0]  # number of solvents
+    n = mat.shape[1]  # number of properties
+
+    # Define optimisation constraints
+    B1 = np.identity(m)
+    lb1 = np.zeros(m)
+    ub1 = np.ones(m)
+    B2 = np.ones(m)
+    ineq_cons = optimize.LinearConstraint(B1, lb=lb1, ub=ub1)  # enforces lb <= B.dot(x) <= ub
+    eq_cons = optimize.LinearConstraint(B2, lb=1, ub=1)
+    x0 = np.full(m, 1/m)  # create starting value for optimiser
+
+    weights = get_weights(tolerance)
+
+    f = partial(objective_func, mat=mat, target=target, weights=weights)  # create objective function to minimize
+
+    optim_results = optimize.minimize(f, x0, constraints=[ineq_cons, eq_cons])
+    x_optim = optim_results.x
+
+    sol_approx = x_optim @ mat
+    diff = sol_approx - target
+
+    return x_optim, diff
+
+    
 def solvent_optimisation(data_filename: str, target: np.ndarray, tolerance: np.ndarray, no_of_solvents: int):
     data = pd.read_csv(data_filename, header=None)
     solvent_set = np.array(data)  # convert to array
