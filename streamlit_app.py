@@ -1,19 +1,15 @@
-"""Proof-of-concept Streamlit UI for the solvent optimiser.
+"""Streamlit UI for the solvent optimiser.
 
 Run with:  streamlit run streamlit_app.py
 """
-import io
-from math import comb
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
-from convex_optimisation import solvent_optimisation
+from blend_search import Problem, find_optimal_blend, find_pair_blends, find_triple_blends, is_feasible
 
 EXAMPLE_DATA = Path(__file__).parent / "tests" / "data" / "hsp_solvents.csv"
-SLOW_RUN_COMBINATIONS = 20_000
 
 st.set_page_config(page_title="Solvent Optimiser", layout="wide")
 st.title("Solvent Optimiser")
@@ -25,81 +21,89 @@ uploaded = st.file_uploader(
     "CSV with no header row: solvent name in the first column, one numeric property per column after that.",
     type="csv",
 )
-use_example = st.checkbox("Use example Hansen solubility parameter data", value=uploaded is None)
+if uploaded is None:
+    st.info("No file uploaded, using the example Hansen solubility parameter data.")
+    uploaded = EXAMPLE_DATA
 
-if uploaded is not None and not use_example:
-    csv_bytes = uploaded.getvalue()
-elif use_example:
-    csv_bytes = EXAMPLE_DATA.read_bytes()
-else:
-    st.info("Upload a CSV file or tick the example data box to continue.")
-    st.stop()
-
-try:
-    solvents = pd.read_csv(io.BytesIO(csv_bytes), header=None)
-except Exception as exc:
-    st.error(f"Could not read the CSV file: {exc}")
-    st.stop()
-
-n_properties = solvents.shape[1] - 1
-property_names = [f"Property {i + 1}" for i in range(n_properties)]
+solvents = pd.read_csv(uploaded, header=None, encoding="utf-8-sig")
+property_names = [f"Property {i + 1}" for i in range(solvents.shape[1] - 1)]
 solvents.columns = ["Solvent"] + property_names
 
-if n_properties < 1:
-    st.error("The file needs a name column plus at least one property column.")
-    st.stop()
-
-st.write(f"{len(solvents)} solvents, {n_properties} properties")
-with st.expander("Preview data"):
+with st.expander(f"Preview data ({len(solvents)} solvents, {len(property_names)} properties)"):
     st.dataframe(solvents, hide_index=True)
 
 # --- 2. Target -------------------------------------------------------------
 st.header("2. Target properties")
 target, tolerance = [], []
-for name, col in zip(property_names, st.columns(n_properties)):
+for name, col in zip(property_names, st.columns(len(property_names))):
     with col:
         st.subheader(name)
-        default = float(pd.to_numeric(solvents[name], errors="coerce").mean())
-        target.append(st.number_input("Target", value=round(default, 1), key=f"target_{name}"))
-        tolerance.append(st.number_input("Tolerance (±)", value=0.5, min_value=0.0, key=f"tol_{name}"))
+        target.append(st.number_input(
+            "Target", value=round(float(solvents[name].mean()), 1), step=0.01, format="%.4f", key=f"target_{name}"
+        ))
+        tolerance.append(st.number_input(
+            "Tolerance (±)", value=0.5, min_value=0.0001, step=0.01, format="%.4f", key=f"tol_{name}"
+        ))
 
-no_of_solvents = st.radio("Solvents per blend", [1, 2, 3], index=1, horizontal=True)
-n_combinations = comb(len(solvents), no_of_solvents)
-st.write(f"{n_combinations:,} combinations to check.")
-if n_combinations > SLOW_RUN_COMBINATIONS:
-    st.warning("This may take several minutes with the current solver.")
+problem = Problem(solvents["Solvent"].tolist(), solvents[property_names].to_numpy(dtype=float), target, tolerance)
+
+
+def blends_table(blends):
+    return pd.DataFrame([
+        {
+            "Blend": " + ".join(f"{problem.names[i]} {w:.1%}" for i, w in zip(blend.indices, blend.weights) if w > 0),
+            **dict(zip(property_names, blend.properties)),
+            "Loss": blend.loss,
+            "In tolerance": blend.in_tolerance,
+        }
+        for blend in blends
+    ]).round(3)
+
+
+def show_combinations(title, result):
+    st.subheader(title)
+    if result.within_tolerance:
+        st.success(f"{len(result.within_tolerance)} blends within tolerance (best first).")
+        st.dataframe(blends_table(result.within_tolerance), hide_index=True)
+    else:
+        st.info("No blends within tolerance.")
+    if result.closest is not None:
+        st.write("Closest blend (may be outside tolerance):")
+        st.dataframe(blends_table([result.closest]), hide_index=True)
+
 
 # --- 3. Results ------------------------------------------------------------
 st.header("3. Results")
-if st.button("Find blends", type="primary"):
-    if min(tolerance) <= 0:
-        st.error("Every tolerance must be greater than zero.")
-        st.stop()
-    with st.spinner("Optimising…"):
-        try:
-            result = solvent_optimisation(
-                io.BytesIO(csv_bytes), np.array(target), np.array(tolerance), no_of_solvents
-            )
-        except UnboundLocalError:
-            # The current solver raises this instead of returning an empty table when nothing matches.
-            result = pd.DataFrame()
-        except Exception as exc:
-            st.error(f"The optimisation failed: {exc}")
-            st.stop()
-    st.session_state["result"] = result
 
-result = st.session_state.get("result")
-if result is not None:
-    if result.empty:
-        st.info("No blends found within tolerance. Try wider tolerances or more solvents per blend.")
-    else:
-        numeric_cols = result.columns[1:]
-        result = result.astype({c: float for c in numeric_cols})
-        st.success(f"{len(result)} blends found.")
-        st.dataframe(result.round(3), hide_index=True)
-        st.download_button(
-            "Download results as CSV",
-            result.to_csv(index=False).encode("utf-8"),
-            file_name="solvent_blends.csv",
-            mime="text/csv",
-        )
+st.write("The optimal blend is always found. Also search for:")
+want_pairs = st.checkbox("Two-solvent blends (fast)")
+want_triples = st.checkbox("Three-solvent blends (can take a few minutes)")
+
+# Results only show for the inputs that "Find blends" was last clicked with, so editing them clears the page
+request = (tuple(target), tuple(tolerance), uploaded.name)
+if st.button("Find blends", type="primary"):
+    st.session_state["request"] = request
+if st.session_state.get("request") != request:
+    st.stop()
+
+feasible = is_feasible(problem)
+if feasible:
+    st.success("A blend within tolerance exists.")
+else:
+    st.warning("No blend can match every target within tolerance. Widen the tolerances above, or find the closest blend anyway.")
+    if st.button("Find the closest blend anyway"):
+        st.session_state["accept_infeasible"] = request
+    if st.session_state.get("accept_infeasible") != request:
+        st.stop()
+
+st.subheader(f"Optimal blend (up to {problem.n_properties + 1} solvents)")
+st.dataframe(blends_table([find_optimal_blend(problem, enforce_box=feasible)]), hide_index=True)
+
+if want_pairs or want_triples:  # the triple search needs the pairs, which are quick
+    pairs = find_pair_blends(problem)
+if want_pairs:
+    show_combinations("Two-solvent blends", pairs)
+if want_triples:
+    with st.spinner("Searching three-solvent blends, this can take a few minutes…"):
+        triples = find_triple_blends(problem, pairs)
+    show_combinations("Three-solvent blends", triples)
