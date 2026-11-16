@@ -1,7 +1,0 @@
-Theory.md:
-- add links to wikipedia for LP, Caratheodory, convex hull, convex combination, etc.
-- Properly define the LP and QP set-ups
-- Sharper caratheodory for when t is outside the convex hull. Does this imply only 3 points are needed if the point cannot be achieved exactly?
-
-Features:
-- Priority list of solvents to check all possible 4 - combinations that exactly achieve target (if possible)
