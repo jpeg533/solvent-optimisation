@@ -17,21 +17,6 @@ double-clicking will not work: browsers block the file downloads it needs unless
 
 The first load downloads Python and the packages and can take 20 to 60 seconds. Later loads use the browser cache.
 
-## Publishing on GitHub Pages
-
-`.github/workflows/pages.yml` publishes the app every time `main` changes. It runs `scripts/build_site.sh`, which copies
-`stlite/index.html` and the files it fetches into a `_site/` folder (run it yourself to preview the exact site:
-`bash scripts/build_site.sh && python3 -m http.server 8000 --directory _site`).
-
-One-time setup, in the repository on GitHub:
-
-1. **Settings, then Pages, then Build and deployment, then Source: GitHub Actions.**
-2. Merge to `main` (or run the workflow by hand from the Actions tab). The address is shown in the workflow run and is
-   `https://<user>.github.io/solvent-optimisation/`, which forwards to `stlite/`.
-
-GitHub Pages on a free plan needs a public repository. That makes the code and the example solvent CSV public. Data a user
-uploads in the app stays in their browser.
-
 ## Things to check
 
 - The page loads, the example data shows, and "Find blends" returns an optimal blend.
