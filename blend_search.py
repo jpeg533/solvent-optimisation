@@ -165,7 +165,6 @@ def _reduce_support(A, weights, max_size):
         weights[support[positive][np.argmin((weights[support] / mu)[positive])]] = 0  # unnecessary just ensures that the weight value is actually zero but it should already be
         weights[weights <= WEIGHT_EPS] = 0
         support = np.flatnonzero(weights)
-    
     return weights / weights.sum()
 
 
