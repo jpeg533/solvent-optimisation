@@ -86,8 +86,55 @@ def _make_blend(problem, indices, weights):
 
 
 # --- Solvers on a subset of solvents. B is (k, n_properties) scaled solvents, t the scaled target. ---
-def _hull_check_lp(A, t):
-    """Returns solution if t is in the convex hull of the rows of A, or on its boundary."""
+
+def _check_points_and_target(A: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Validate A and t and return them as arrays, with A promoted to shape (n, d).
+
+    Args:
+        A: Array of shape (n, d), or of shape (d,) which is treated as a single row.
+        t: Array of shape (d,).
+
+    Returns:
+        (A, t) as numpy arrays, with A of shape (n, d) and t of shape (d,).
+
+    Raises:
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, or
+            the length of t differs from the number of columns of A.
+    """
+    A = np.asarray(A)
+    t = np.asarray(t)
+    if A.ndim == 1:  # a single vector
+        A = A[np.newaxis, :]
+    if A.ndim != 2:
+        raise ValueError(f"A must be 1- or 2-dimensional, got {A.ndim} dimension(s)")
+    if t.ndim != 1:
+        raise ValueError(f"t must be a 1-dimensional vector, got {t.ndim} dimension(s)")
+    if t.shape[0] != A.shape[1]:
+        raise ValueError(
+            f"t has length {t.shape[0]} but the rows of A have dimension {A.shape[1]}"
+        )
+    return A, t
+
+
+def _hull_check_lp(A: np.ndarray, t: np.ndarray) -> np.ndarray | None:
+    """Check whether t lies in the convex hull of the rows of A (boundary included).
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
+            1-dimensional array of shape (d,) is treated as a single point
+            (n = 1), whose hull is that point, so the check reduces to t == A.
+        t: Array of shape (d,); the point to test.
+
+    Returns:
+        None if t is not in the convex hull. Otherwise, x, an array of shape (n,)
+        of non-negative weights summing to 1 with ``A.T @ x == t``.
+
+    Raises:
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, or
+            the length of t differs from the number of columns of A.
+        RuntimeError: If the LP solver fails for a reason other than infeasibility.
+    """
+    A, t = _check_points_and_target(A, t)
     n = len(A)
     res = linprog(
         np.zeros(n),
@@ -95,14 +142,41 @@ def _hull_check_lp(A, t):
         bounds=(0, None), method="highs",
     )
     if res.status == 2:  # infeasible
-        return False
+        return None
     if not res.success:
         raise RuntimeError(f"Solver failed: {res.message}")
     return res.x
 
 
-def _box_lp(A, t, tol=1):
-    """Weights of any blend of the rows of A inside the tolerance box, or None if there isn't one."""
+def _box_lp(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.ndarray | None:
+    """Find any convex combination of the rows of A that lies inside a box around t.
+
+    The box is |A.T @ x - t| <= tol, elementwise.
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
+            1-dimensional array of shape (d,) is treated as a single vector (n = 1).
+        t: Array of shape (d,); the centre of the box.
+        tol: Half-width of the box, either a scalar applied to every dimension or an
+            array of shape (d,).
+
+    Returns:
+        None if no convex combination of the rows of A lies inside the box. Otherwise,
+        x, an array of shape (n,) of non-negative weights summing to 1 with
+        ``|A.T @ x - t| <= tol``. This is any such point, not an optimal one.
+
+    Raises:
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
+            length of t differs from the number of columns of A, or tol is neither a
+            scalar nor an array of shape (d,).
+        RuntimeError: If the LP solver fails for a reason other than infeasibility.
+    """
+    A, t = _check_points_and_target(A, t)
+    tol = np.asarray(tol)
+    if tol.ndim > 1 or (tol.ndim == 1 and tol.shape[0] != len(t)):
+        raise ValueError(
+            f"tol must be a scalar or have shape ({len(t)},), got shape {tol.shape}"
+        )
     n = len(A)
     res = linprog(
         np.zeros(n),
