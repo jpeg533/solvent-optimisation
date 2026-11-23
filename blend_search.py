@@ -243,43 +243,33 @@ def _minimise_on_simplex(
     raise RuntimeError(f"Solver failed: {res.message}")
 
 
-def _starting_points(start: np.ndarray | None, n: int) -> list[np.ndarray]:
-    """Starting points for SLSQP: uniform weights, preceded by start and its midpoint with uniform.
+def _starting_points(start: np.ndarray, n: int) -> list[np.ndarray]:
+    """Starting points for SLSQP: start, then uniform weights, then their midpoint.
 
     SLSQP can fail from a start on the edge of the feasible region, so fall back to other points.
     """
     uniform = np.full(n, 1 / n)
-    if start is None:
-        return [uniform]
     return [start, uniform, (start + uniform) / 2]
 
 
-def _solve_qp(A: np.ndarray, t: np.ndarray, start: np.ndarray | None = None) -> np.ndarray:
+def _solve_qp(A: np.ndarray, t: np.ndarray) -> np.ndarray:
     """Minimise ||A.T @ w - t||^2 over the simplex w >= 0, sum(w) = 1.
 
     Args:
         A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
             1-dimensional array of shape (d,) is treated as a single vector (n = 1).
         t: Array of shape (d,); the point to approximate.
-        start: Optional array of shape (n,); a starting point for the solver, tried
-            before the uniform weights.
 
     Returns:
         An array of shape (n,) of non-negative weights summing to 1.
 
     Raises:
-        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
-            length of t differs from the number of columns of A, or start does not
-            have shape (n,).
-        RuntimeError: If SLSQP fails from every starting point.
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, or the
+            length of t differs from the number of columns of A.
+        RuntimeError: If SLSQP fails.
     """
     A, t = _check_points_and_target(A, t)
-    n = len(A)
-    if start is not None:
-        start = np.asarray(start)
-        if start.shape != (n,):
-            raise ValueError(f"start must have shape ({n},), got shape {start.shape}")
-    return _minimise_on_simplex(A, t, _starting_points(start, n))
+    return _minimise_on_simplex(A, t, starts=[np.full(len(A), 1 / len(A))])
 
 
 def _solve_qp_box(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.ndarray:
