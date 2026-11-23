@@ -282,17 +282,11 @@ def _solve_qp(A: np.ndarray, t: np.ndarray, start: np.ndarray | None = None) -> 
     return _minimise_on_simplex(A, t, _starting_points(start, n))
 
 
-def _solve_qp_box(
-    A: np.ndarray,
-    t: np.ndarray,
-    tol: float | np.ndarray = 1,
-    start: np.ndarray | None = None,
-) -> np.ndarray:
+def _solve_qp_box(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.ndarray:
     """Minimise ||A.T @ w - t||^2 over the simplex, inside the box |A.T @ w - t| <= tol.
 
-    The simplex is w >= 0 with sum(w) = 1, and the box is elementwise. The problem must
-    be feasible. If start is None, feasibility is checked with ``_box_lp`` and its
-    solution is used as the start.
+    The simplex is w >= 0 with sum(w) = 1, and the box is elementwise. Feasibility is
+    checked first with ``_box_lp``, whose solution is used as the starting point.
 
     Args:
         A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
@@ -300,9 +294,6 @@ def _solve_qp_box(
         t: Array of shape (d,); the point to approximate, and the centre of the box.
         tol: Half-width of the box, either a scalar applied to every dimension or an
             array of shape (d,).
-        start: Optional array of shape (n,); a feasible starting point for the solver,
-            tried before the uniform weights. It must be non-negative, sum to 1 and lie
-            inside the box (up to ``BOX_SLACK``).
 
     Returns:
         An array of shape (n,) of non-negative weights summing to 1.
@@ -310,31 +301,20 @@ def _solve_qp_box(
     Raises:
         ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
             length of t differs from the number of columns of A, tol is neither a
-            scalar nor an array of shape (d,), start does not have shape (n,), no point
-            lies inside the box (start is None), or start is not a feasible point.
+            scalar nor an array of shape (d,), or no point lies inside the box.
         RuntimeError: If SLSQP fails from every starting point.
     """
     A, t = _check_points_and_target(A, t)
     tol = _check_tol(tol, len(t))
-    n = len(A)
+    start = _box_lp(A, t, tol)
     if start is None:
-        start = _box_lp(A, t, tol)
-        if start is None:
-            raise ValueError("No convex combination of the rows of A lies inside the box.")
-    else:
-        start = np.asarray(start)
-        if start.shape != (n,):
-            raise ValueError(f"start must have shape ({n},), got shape {start.shape}")
-        if start.min() < -BOX_SLACK or abs(start.sum() - 1) > BOX_SLACK:
-            raise ValueError("start must be non-negative weights summing to 1.")
-        if (np.abs(A.T @ start - t) > tol + BOX_SLACK).any():
-            raise ValueError("start does not lie inside the box.")
+        raise ValueError("No convex combination of the rows of A lies inside the box.")
     box = {
         "type": "ineq",
         "fun": lambda w: np.r_[(t + tol) - A.T @ w, A.T @ w - (t - tol)],
         "jac": lambda w: np.vstack([-A.T, A.T]),
     }
-    return _minimise_on_simplex(A, t, _starting_points(start, n), [box])
+    return _minimise_on_simplex(A, t, _starting_points(start, len(A)), [box])
 
 
 def _reduce_support(A, weights, max_size):
@@ -372,10 +352,7 @@ def find_optimal_blend(problem, enforce_box):
     """
     A, t = problem.scaled_solvents, problem.scaled_target
     if enforce_box:
-        start = _box_lp(A, t)
-        if start is None:
-            raise ValueError("No blend is within tolerance; use enforce_box=False for the closest blend.")
-        weights = _solve_qp_box(A, t, start=start)
+        weights = _solve_qp_box(A, t)
     else:
         weights = _solve_qp(A, t)
     weights = _reduce_support(A, weights, max_size=problem.n_properties + 1)
@@ -464,10 +441,9 @@ def find_triple_blends(problem, pairs):
     for k in np.flatnonzero(can_reach_box & ~contains_pair):
         blend = unboxed_blend(k)
         if not blend.in_tolerance:
-            start = _box_lp(A[triples[k]], t)
-            if start is None:
+            if _box_lp(A[triples[k]], t) is None:
                 continue
-            blend = _make_blend(problem, triples[k], _solve_qp_box(A[triples[k]], t, start=start))
+            blend = _make_blend(problem, triples[k], _solve_qp_box(A[triples[k]], t))
         if blend.in_tolerance and blend.weights.min() > WEIGHT_EPS:
             within.append(blend)
     within.sort(key=lambda blend: blend.loss)
