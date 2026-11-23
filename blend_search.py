@@ -116,6 +116,18 @@ def _check_points_and_target(A: np.ndarray, t: np.ndarray) -> tuple[np.ndarray, 
     return A, t
 
 
+def _check_tol(tol: float | np.ndarray, d: int) -> np.ndarray:
+    """Validate that tol is a scalar or has shape (d,), and return it as an array.
+
+    Raises:
+        ValueError: If tol is neither a scalar nor an array of shape (d,).
+    """
+    tol = np.asarray(tol)
+    if tol.ndim > 1 or (tol.ndim == 1 and tol.shape[0] != d):
+        raise ValueError(f"tol must be a scalar or have shape ({d},), got shape {tol.shape}")
+    return tol
+
+
 def _hull_check_lp(A: np.ndarray, t: np.ndarray) -> np.ndarray | None:
     """Check whether t lies in the convex hull of the rows of A (boundary included).
 
@@ -126,8 +138,8 @@ def _hull_check_lp(A: np.ndarray, t: np.ndarray) -> np.ndarray | None:
         t: Array of shape (d,); the point to test.
 
     Returns:
-        None if t is not in the convex hull. Otherwise, x, an array of shape (n,)
-        of non-negative weights summing to 1 with ``A.T @ x == t``.
+        None if t is not in the convex hull. Otherwise, w, an array of shape (n,)
+        of non-negative weights summing to 1 with ``A.T @ w == t``.
 
     Raises:
         ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, or
@@ -151,7 +163,7 @@ def _hull_check_lp(A: np.ndarray, t: np.ndarray) -> np.ndarray | None:
 def _box_lp(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.ndarray | None:
     """Find any convex combination of the rows of A that lies inside a box around t.
 
-    The box is |A.T @ x - t| <= tol, elementwise.
+    The box is |A.T @ w - t| <= tol, elementwise.
 
     Args:
         A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
@@ -162,8 +174,8 @@ def _box_lp(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.nda
 
     Returns:
         None if no convex combination of the rows of A lies inside the box. Otherwise,
-        x, an array of shape (n,) of non-negative weights summing to 1 with
-        ``|A.T @ x - t| <= tol``. This is any such point, not an optimal one.
+        w, an array of shape (n,) of non-negative weights summing to 1 with
+        ``|A.T @ w - t| <= tol``. This is any such point, not an optimal one.
 
     Raises:
         ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
@@ -172,11 +184,7 @@ def _box_lp(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.nda
         RuntimeError: If the LP solver fails for a reason other than infeasibility.
     """
     A, t = _check_points_and_target(A, t)
-    tol = np.asarray(tol)
-    if tol.ndim > 1 or (tol.ndim == 1 and tol.shape[0] != len(t)):
-        raise ValueError(
-            f"tol must be a scalar or have shape ({len(t)},), got shape {tol.shape}"
-        )
+    tol = _check_tol(tol, len(t))
     n = len(A)
     res = linprog(
         np.zeros(n),
@@ -191,20 +199,34 @@ def _box_lp(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> np.nda
     return res.x
 
 
-def _solve_qp(A, t, enforce_box, tol=1, start=None):
-    """Minimise ||A.T @ w - t||^2 over the simplex, and inside the tolerance box if enforce_box."""
+def _minimise_on_simplex(
+    A: np.ndarray,
+    t: np.ndarray,
+    starts: list[np.ndarray],
+    extra_constraints: list[dict] | None = None,
+) -> np.ndarray:
+    """Minimise ||A.T @ w - t||^2 over the simplex with SLSQP, trying each start in turn.
+
+    The simplex is w >= 0 with sum(w) = 1. This is the shared core of ``_solve_qp`` and
+    ``_solve_qp_box``; it assumes its inputs are already validated.
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row.
+        t: Array of shape (d,); the point to approximate.
+        starts: Starting points, each an array of shape (n,), tried in order until
+            SLSQP succeeds.
+        extra_constraints: Optional additional scipy constraint dicts, e.g. a box.
+
+    Returns:
+        An array of shape (n,) of non-negative weights summing to 1.
+
+    Raises:
+        RuntimeError: If SLSQP fails from every starting point.
+    """
     n = len(A)
     n_ones = np.ones(n)
     constraints = [{"type": "eq", "fun": lambda w: w.sum() - 1, "jac": lambda w: n_ones}]
-    if enforce_box:
-        constraints.append({
-            "type": "ineq",
-            "fun": lambda w: np.r_[(t + tol) - A.T @ w, A.T @ w - (t - tol)],
-            "jac": lambda w: np.vstack([-A.T, A.T]),
-        })
-    uniform = np.full(n, 1 / n)
-    # SLSQP can fail from a start on the edge of the box, so fall back to other starting points
-    starts = [uniform] if start is None else [start, uniform, (start + uniform) / 2]
+    constraints += extra_constraints or []
     for x0 in starts:
         # SLSQP's ftol is absolute, so normalise the loss or it fails to converge when the target is far away
         scale = max(np.sum((A.T @ x0 - t) ** 2), 1.0)
@@ -219,6 +241,100 @@ def _solve_qp(A, t, enforce_box, tol=1, start=None):
             weights = np.clip(res.x, 0, None)
             return weights / weights.sum()
     raise RuntimeError(f"Solver failed: {res.message}")
+
+
+def _starting_points(start: np.ndarray | None, n: int) -> list[np.ndarray]:
+    """Starting points for SLSQP: uniform weights, preceded by start and its midpoint with uniform.
+
+    SLSQP can fail from a start on the edge of the feasible region, so fall back to other points.
+    """
+    uniform = np.full(n, 1 / n)
+    if start is None:
+        return [uniform]
+    return [start, uniform, (start + uniform) / 2]
+
+
+def _solve_qp(A: np.ndarray, t: np.ndarray, start: np.ndarray | None = None) -> np.ndarray:
+    """Minimise ||A.T @ w - t||^2 over the simplex w >= 0, sum(w) = 1.
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
+            1-dimensional array of shape (d,) is treated as a single vector (n = 1).
+        t: Array of shape (d,); the point to approximate.
+        start: Optional array of shape (n,); a starting point for the solver, tried
+            before the uniform weights.
+
+    Returns:
+        An array of shape (n,) of non-negative weights summing to 1.
+
+    Raises:
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
+            length of t differs from the number of columns of A, or start does not
+            have shape (n,).
+        RuntimeError: If SLSQP fails from every starting point.
+    """
+    A, t = _check_points_and_target(A, t)
+    n = len(A)
+    if start is not None:
+        start = np.asarray(start)
+        if start.shape != (n,):
+            raise ValueError(f"start must have shape ({n},), got shape {start.shape}")
+    return _minimise_on_simplex(A, t, _starting_points(start, n))
+
+
+def _solve_qp_box(
+    A: np.ndarray,
+    t: np.ndarray,
+    tol: float | np.ndarray = 1,
+    start: np.ndarray | None = None,
+) -> np.ndarray:
+    """Minimise ||A.T @ w - t||^2 over the simplex, inside the box |A.T @ w - t| <= tol.
+
+    The simplex is w >= 0 with sum(w) = 1, and the box is elementwise. The problem must
+    be feasible. If start is None, feasibility is checked with ``_box_lp`` and its
+    solution is used as the start.
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row. A
+            1-dimensional array of shape (d,) is treated as a single vector (n = 1).
+        t: Array of shape (d,); the point to approximate, and the centre of the box.
+        tol: Half-width of the box, either a scalar applied to every dimension or an
+            array of shape (d,).
+        start: Optional array of shape (n,); a feasible starting point for the solver,
+            tried before the uniform weights. It must be non-negative, sum to 1 and lie
+            inside the box (up to ``BOX_SLACK``).
+
+    Returns:
+        An array of shape (n,) of non-negative weights summing to 1.
+
+    Raises:
+        ValueError: If A is not 1- or 2-dimensional, t is not 1-dimensional, the
+            length of t differs from the number of columns of A, tol is neither a
+            scalar nor an array of shape (d,), start does not have shape (n,), no point
+            lies inside the box (start is None), or start is not a feasible point.
+        RuntimeError: If SLSQP fails from every starting point.
+    """
+    A, t = _check_points_and_target(A, t)
+    tol = _check_tol(tol, len(t))
+    n = len(A)
+    if start is None:
+        start = _box_lp(A, t, tol)
+        if start is None:
+            raise ValueError("No convex combination of the rows of A lies inside the box.")
+    else:
+        start = np.asarray(start)
+        if start.shape != (n,):
+            raise ValueError(f"start must have shape ({n},), got shape {start.shape}")
+        if start.min() < -BOX_SLACK or abs(start.sum() - 1) > BOX_SLACK:
+            raise ValueError("start must be non-negative weights summing to 1.")
+        if (np.abs(A.T @ start - t) > tol + BOX_SLACK).any():
+            raise ValueError("start does not lie inside the box.")
+    box = {
+        "type": "ineq",
+        "fun": lambda w: np.r_[(t + tol) - A.T @ w, A.T @ w - (t - tol)],
+        "jac": lambda w: np.vstack([-A.T, A.T]),
+    }
+    return _minimise_on_simplex(A, t, _starting_points(start, n), [box])
 
 
 def _reduce_support(A, weights, max_size):
@@ -255,13 +371,14 @@ def find_optimal_blend(problem, enforce_box):
     With enforce_box the blend must be inside the tolerance box (check is_feasible first).
     """
     A, t = problem.scaled_solvents, problem.scaled_target
-    start = None
     if enforce_box:
         start = _box_lp(A, t)
         if start is None:
             raise ValueError("No blend is within tolerance; use enforce_box=False for the closest blend.")
-
-    weights = _reduce_support(A, _solve_qp(A, t, enforce_box, start), max_size=problem.n_properties + 1)
+        weights = _solve_qp_box(A, t, start=start)
+    else:
+        weights = _solve_qp(A, t)
+    weights = _reduce_support(A, weights, max_size=problem.n_properties + 1)
     support = np.flatnonzero(weights > 0)
     return _make_blend(problem, support, weights[support])
 
@@ -332,7 +449,7 @@ def find_triple_blends(problem, pairs):
 
     def unboxed_blend(k):
         if k not in unboxed:
-            unboxed[k] = _make_blend(problem, triples[k], _solve_qp(A[triples[k]], t, enforce_box=False))
+            unboxed[k] = _make_blend(problem, triples[k], _solve_qp(A[triples[k]], t))
         return unboxed[k]
 
     closest = None
@@ -350,7 +467,7 @@ def find_triple_blends(problem, pairs):
             start = _box_lp(A[triples[k]], t)
             if start is None:
                 continue
-            blend = _make_blend(problem, triples[k], _solve_qp(A[triples[k]], t, enforce_box=True, start=start))
+            blend = _make_blend(problem, triples[k], _solve_qp_box(A[triples[k]], t, start=start))
         if blend.in_tolerance and blend.weights.min() > WEIGHT_EPS:
             within.append(blend)
     within.sort(key=lambda blend: blend.loss)
