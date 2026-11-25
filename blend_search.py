@@ -328,6 +328,56 @@ def _reduce_support(A, weights, max_size):
     return weights / weights.sum()
 
 
+def _optimal_pairs(A, t):
+    """Return the weights of the closest point to t on the line segment between all pairs of rows of A.
+
+    The weights are clipped to [0, 1] to satisfy the convexity constraint.
+    """
+    # Get all pairs a, b
+    i, j = np.triu_indices(len(A), k=1)
+    a, b = A[i], A[j]
+    d = a - b  # blend = b + w * d, where w is the fraction of solvent a
+
+    dd = (d*d).sum(axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        w_closest = np.where(dd > 0, np.clip(((t - b) * d).sum(axis=1) / dd, 0, 1), 1.0)
+    residual = b + w_closest[:, None] * d - t
+    loss = (residual ** 2).sum(axis=1)
+    return w_closest, loss
+
+
+def _optimal_pairs_box(A, t, tol):
+    """Return the closest point to t on the line segment between all pairs of rows of A, inside the box |residual| <= tol.
+
+    The weights are clipped to [0, 1] to satisfy the convexity constraint. If no pair can reach the box, return None.
+    """
+    # Get all pairs a, b
+    i, j = np.triu_indices(len(A), k=1)
+    a, b = A[i], A[j]
+    d = a - b  # blend = b + w * d, where w is the fraction of solvent a
+
+    w_closest, _ = _optimal_pairs(A, t)
+
+    # Bounds for w keeping every property inside the box: t - tol <= b + w * d <= t + tol
+    with np.errstate(divide="ignore", invalid="ignore"):
+        at_lower, at_upper = (t - tol - b) / d, (t + tol - b) / d
+
+    # Reverse the bounds for negative d, and take the intersection of all property bounds
+    w_low = np.where(d > 0, at_lower, np.where(d < 0, at_upper, -np.inf)).max(axis=1)
+    w_high = np.where(d > 0, at_upper, np.where(d < 0, at_lower, np.inf)).min(axis=1)
+    w_low, w_high = np.maximum(w_low, 0), np.minimum(w_high, 1)
+    fixed_outside_box = ((d == 0) & (np.abs(b - t) > tol)).any(axis=1)  # same value in a property, out of the box
+    feasible = (w_low <= w_high) & ~fixed_outside_box
+
+    if not feasible.any():
+        return None
+
+    w_closest_box = np.where(feasible, np.clip(w_closest, w_low, w_high), np.nan)
+    residual = b + w_closest_box[:, None] * d - t
+    loss = np.where(feasible, (residual ** 2).sum(axis=1), np.inf)
+    return w_closest_box, loss
+
+    
 # --- Public API ---
 
 def is_feasible(problem):
@@ -350,17 +400,22 @@ def find_optimal_blend(problem, enforce_box):
     return _make_blend(problem, support, weights[support])
 
 
+
+
+
 def find_pair_blends(problem):
     """Every pair of solvents with a blend inside the tolerance box, plus the closest pair. Closed form."""
     A, t = problem.scaled_solvents, problem.scaled_target
     if problem.n_solvents < 2:
         return ComboResult([], None)
 
+    # Get all solvent pairs a, b
     i, j = np.triu_indices(problem.n_solvents, k=1)
     a, b = A[i], A[j]
-    d = a - b  # blend = b + w * d, where w is the fraction of solvent i
+    d = a - b  # blend = b + w * d, where w is the fraction of solvent a
 
     # Unboxed optimum: closest point to the target on the segment
+    # Solving quadratic ||b + w * d - t||^2 gives w = ((t - b) . d) / (d . d), clipped to [0, 1]
     dd = (d * d).sum(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         w_closest = np.where(dd > 0, np.clip(((t - b) * d).sum(axis=1) / dd, 0, 1), 1.0)
