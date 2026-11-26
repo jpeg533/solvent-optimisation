@@ -307,22 +307,33 @@ def _solve_qp_box(A: np.ndarray, t: np.ndarray, tol: float | np.ndarray = 1) -> 
     return _minimise_on_simplex(A, t, _starting_points(start, len(A)), [box])
 
 
-def _reduce_support(A, weights, max_size):
-    """Caratheodory: shift weight along an affine dependence until at most max_size solvents remain.
+def _reduce_support(A, weights):
+    """Caratheodory: shift weight along affine dependences until the support is affinely independent.
 
-    The blended point A.T @ weights is unchanged, so its loss and tolerance status are too.
+    The support is the set of rows of A with non-zero weight. Reduction stops when the matrix
+    [A[support].T; ones] has full column rank, so at most d + 1 rows remain, and possibly fewer.
+    The point A.T @ weights is unchanged.
+
+    Args:
+        A: Array of shape (n, d); the n vectors each of dimension d, one per row.
+        weights: Array of shape (n,) of non-negative weights summing to 1. Not modified.
+
+    Returns:
+        An array of shape (n,) of non-negative weights summing to 1.
     """
     weights = weights.copy()
     weights[weights <= WEIGHT_EPS] = 0
     support = np.flatnonzero(weights)
-    while len(support) > max_size:
-        # v satisfies sum(v_i * A_i) = 0 and sum(v_i) = 0, so it has both positive and negative entries
+    while True:
         M = np.vstack([A[support].T, np.ones(len(support))])
+        if np.linalg.matrix_rank(M) == len(support):  # affinely independent
+            break
+        # mu satisfies sum(mu_i * A_i) = 0 and sum(mu_i) = 0, so it has both positive and negative entries
         mu = np.linalg.svd(M)[2][-1]
         positive = mu > WEIGHT_EPS
-        r = (weights[support] / mu)[positive].min()
-        weights[support] -= r * mu
-        weights[support[positive][np.argmin((weights[support] / mu)[positive])]] = 0  # unnecessary just ensures that the weight value is actually zero but it should already be
+        ratios = weights[support][positive] / mu[positive]
+        weights[support] -= ratios.min() * mu
+        weights[support[positive][ratios.argmin()]] = 0  # should already be zero, up to rounding
         weights[weights <= WEIGHT_EPS] = 0
         support = np.flatnonzero(weights)
     return weights / weights.sum()
@@ -395,7 +406,7 @@ def find_optimal_blend(problem, enforce_box):
         weights = _solve_qp_box(A, t)
     else:
         weights = _solve_qp(A, t)
-    weights = _reduce_support(A, weights, max_size=problem.n_properties + 1)
+    weights = _reduce_support(A, weights)
     support = np.flatnonzero(weights > 0)
     return _make_blend(problem, support, weights[support])
 
