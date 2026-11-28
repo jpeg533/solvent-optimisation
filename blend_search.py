@@ -23,9 +23,9 @@ BOX_SLACK = 1e-6   # numerical slack when testing |residual| <= 1
 @dataclass(frozen=True, eq=False)
 class Problem:
     names: list
-    solvent_matrix: np.ndarray  # (n_solvents, n_properties), original units
-    target: np.ndarray          # (n_properties,)
-    tolerance: np.ndarray       # (n_properties,), strictly positive
+    solvent_matrix: np.ndarray  # (n_solvents, 3), Each row delta_D, delta_P, delta_H
+    target: np.ndarray          # (3,), delta_D, delta_P, delta_H of target
+    tolerance: np.ndarray       # (3,), strictly positive
     scaled_solvents: np.ndarray = field(init=False)
     scaled_target: np.ndarray = field(init=False)
 
@@ -34,8 +34,12 @@ class Problem:
         target = np.asarray(self.target, dtype=float)
         tolerance = np.asarray(self.tolerance, dtype=float)
 
-        if matrix.ndim != 2 or target.shape != (matrix.shape[1],) or tolerance.shape != target.shape:
-            raise ValueError("solvent_matrix must be (n_solvents, n_properties); target and tolerance (n_properties,).")
+        if tolerance.shape != (3,):
+            raise ValueError("tolerance must be 3-dimensional vector.")
+        if target.shape != (3,):
+            raise ValueError("target must be 3-dimensional vector.")
+        if matrix.ndim != 2 or matrix.shape[1] != 3:
+            raise ValueError("solvent_matrix must be (n_solvents, 3).")
         if len(self.names) != len(matrix):
             raise ValueError("Need one name per solvent.")
         if np.isnan(matrix).any() or np.isnan(target).any() or np.isnan(tolerance).any():
@@ -53,10 +57,6 @@ class Problem:
     def n_solvents(self):
         return len(self.solvent_matrix)
 
-    @property
-    def n_properties(self):
-        return self.solvent_matrix.shape[1]
-
 
 @dataclass(frozen=True, eq=False)
 class Blend:
@@ -64,23 +64,23 @@ class Blend:
     weights: np.ndarray       # fraction of each solvent in `indices`, sums to 1
     properties: np.ndarray    # blended properties, original units
     loss: float               # squared tolerance-scaled distance from the target
-    in_tolerance: bool
+    R_a: float                # sqrt(4(delta_D_blend - delta_D_target)^2 + (delta_P_blend - delta_P_target)^2 + (delta_H_blend - delta_H_target)^2)
+    in_tolerance: bool | None
 
 
-@dataclass(frozen=True, eq=False)
-class ComboResult:
-    within_tolerance: list    # Blends inside the tolerance box, best first
-    closest: Blend | None     # smallest loss over all subsets of this size, inside the box or not
-
-
-def _make_blend(problem, indices, weights):
+def _make_blend(problem, indices, weights):  # TODO: remove this function and create Blend from public functions. Need to only return non-zero weights
     scaled_point = weights @ problem.scaled_solvents[list(indices)]
-    residual = scaled_point - problem.scaled_target
+    scaled_residual = scaled_point - problem.scaled_target
+
+    fitted_point = scaled_point * problem.tolerance
+    residual = fitted_point - problem.target
+    R_a = np.sqrt(np.array([4, 1, 1]) @ (residual**2))
     return Blend(
         indices=tuple(int(i) for i in indices),
         weights=weights,
         properties=scaled_point * problem.tolerance,
-        loss=float(residual @ residual),
+        loss=float(scaled_residual @ scaled_residual),
+        R_a=float(R_a),
         in_tolerance=bool(np.abs(residual).max() <= 1 + BOX_SLACK),
     )
 
@@ -390,6 +390,17 @@ def _optimal_pairs_box(A, t, tol):
 
     
 # --- Public API ---
+
+def find_hull_blend(problem: Problem) -> Blend | None:
+    """A blend that hits the target exactly, or None if the target is outside the convex hull."""
+    A, t = problem.scaled_solvents, problem.scaled_target
+    weights = _hull_check_lp(A, t)
+    if weights is None:
+        return None
+    weights = _reduce_support(A, weights)
+    support = np.flatnonzero(weights > 0)
+    return _make_blend(problem, support, weights[support])
+
 
 def is_feasible(problem):
     """True if some blend of the solvents is inside the tolerance box."""
