@@ -19,7 +19,7 @@ from blend_search import (
     find_triple_blends,
 )
 
-EXAMPLE_DATA = Path(__file__).parent / "tests" / "data" / "hsp_solvents.csv"
+EXAMPLE_DATA = Path(__file__).parent / "example_data" / "hsp_solvents.csv"
 PROPERTIES = ["δD", "δP", "δH"]
 # The loss is the squared tolerance-scaled distance, so these tolerances make it equal to Ra²
 RA_TOLERANCE = (0.5, 1.0, 1.0)

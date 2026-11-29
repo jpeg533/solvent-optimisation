@@ -4,34 +4,67 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A Streamlit app that finds solvent blends (convex combinations of solvents) whose blended properties (e.g. Hansen solubility parameters) match a target within per-property tolerances. Math background is in `docs/theory.md` (and `docs/claude_theory.md` for the sharper Carathéodory bound when the target is outside the convex hull).
+A Streamlit app that finds solvent blends (convex combinations of solvents) whose Hansen solubility parameters (δD, δP, δH) are as close as possible to a target. Math background is in `docs/theory.md`.
 
 ## Commands
 
 Uses `uv` (Python >=3.12, deps in `pyproject.toml`/`uv.lock`; the project is an app, not a package).
 
 - Run the app: `uv run streamlit run streamlit_app.py`
-- Run tests: `uv run pytest`; single test: `uv run pytest tests/test_x.py::TestClass::test_name`
-- Coverage: `uv run coverage run -m pytest` (config uses `core = "sysmon"` to avoid a segfault on Python 3.14)
-- No linter is configured.
+- There are currently no tests and no linter. To check the app headlessly, use `streamlit.testing.v1.AppTest`.
 
 ## Architecture
 
-Three entry points share the same two source files at the repo root:
+Three source files at the repo root, each depending only on the ones below it:
 
-- `blend_search.py` — all optimisation logic, no UI. Pure numpy/scipy.
-- `streamlit_app.py` — UI. Reads a headerless CSV (name in column 1, numeric properties after; defaults to `tests/data/hsp_solvents.csv`), takes target/tolerance per property, calls the `blend_search` public API, and renders tables. Results are gated by `st.session_state["request"]` so editing inputs clears them; infeasible targets require an explicit "closest blend anyway" click.
-- `stlite/index.html` — runs the same two `.py` files in the browser via stlite/Pyodide, fetching them from the repo root (`../streamlit_app.py`). If you add a module or dependency, update the `files`/`requirements` lists there too. Must be served over HTTP (`python3 -m http.server`), see `stlite/README.md`.
-- `Run Solvent Optimiser.bat` / `.command` — double-click launchers for non-technical users; they download `uv` into a local `.runtime/` and run `uv run --frozen --no-dev streamlit run streamlit_app.py`. Keep the app runnable with `--no-dev` and a frozen lockfile.
+- `streamlit_app.py` — UI only.
+- `blend_search.py` — `Problem`, `Blend` and the public search functions.
+- `solvers.py` — LP, QP, closed-form pair and Carathéodory routines on plain arrays. Knows nothing about `Problem` or `Blend`.
 
-### blend_search.py design
+`example_data/hsp_solvents.csv` holds 20 solvents and is used when no file is uploaded. Input CSVs have no header row and four columns: name, δD, δP, δH.
 
-- `Problem` divides solvents and target by the tolerance, so the tolerance box becomes `|residual| <= 1` in every property and loss = squared scaled distance. All solvers work in this scaled space; `Blend.properties` is converted back to original units.
-- Public API: `is_feasible` (LP over the simplex, HiGHS, for "any blend inside the box"), `find_optimal_blend` (SLSQP QP over the simplex, optionally with box constraints, then `_reduce_support` Carathéodory reduction to ≤ n_properties+1 solvents), `find_pair_blends` (vectorised closed form over all pairs), `find_triple_blends` (enumerates all triples; prunes with a bounding-box loss bound, skips triples containing an already-feasible pair, and requires all three solvents to be used).
-- `find_triple_blends` takes the `ComboResult` from `find_pair_blends`, so pairs must be computed first. It is slow (minutes) on the example data; the UI warns about this and in stlite it blocks the worker.
-- Numerical constants `WEIGHT_EPS` and `BOX_SLACK` define "zero weight" and "inside the box"; SLSQP has multiple start fallbacks and a loss normalisation — preserve these when editing `_solve_qp`.
+### Scaled space (blend_search.py and solvers.py)
+
+- `Problem` takes exactly 3 properties and divides solvents and target by the tolerance. The tolerance box is then `|residual| <= 1` in every property, and loss = squared scaled distance.
+- All solvers work on this scaled data, so they take no tolerance argument and the box half-width is always 1. `Blend.properties` and `R_a` are in original units.
+- `Blend.in_tolerance` is `max(|scaled residual|) <= 1 + BOX_SLACK`.
+
+### Public API (blend_search.py)
+
+| Function | Returns |
+|---|---|
+| `find_hull_blend` | a `Blend` hitting the target exactly, or `None` if it is outside the convex hull |
+| `find_optimal` | the lowest-loss `Blend` |
+| `find_optimal_box` | the lowest-loss `Blend` within tolerance, or `None` |
+| `find_single_blends` | every solvent on its own |
+| `find_pair_blends` | the best blend of every pair |
+| `find_pair_blends_box` | the best within-tolerance blend of every pair that can reach the box |
+| `find_triple_blends(problem, boxed=False)` | `(blends, box_blends)`; `box_blends` is `None` unless `boxed` |
+
+- Lists are sorted by loss, lowest first.
+- Pair and triple results include blends where a solvent has zero weight. The functions don't filter these out.
+- The first three functions apply `reduce_support`, leaving at most 4 solvents. A closest blend outside the hull should need at most 3; this is not explicitly enforced.
+- `find_triple_blends` solves a QP for every triple, so it is slow on large data (86 solvents: about 2 minutes unboxed, 5 minutes boxed).
+
+### Numerics (solvers.py)
+
+- `WEIGHT_EPS` defines "zero weight" and `BOX_SLACK` the tolerance on "inside the box".
+- SLSQP normalises the loss, and the boxed solve has fallback starting points. Preserve both when editing the QP code.
+- `optimal_pairs_box` widens the box by `BOX_SLACK / 2`, so touching pairs aren't lost to rounding and clipped blends still pass the `in_tolerance` check.
+
+### UI (streamlit_app.py)
+
+- Vanilla mode hides the tolerance and fixes it at `RA_TOLERANCE = (0.5, 1, 1)`, which makes loss equal `R_a²`. Advanced mode (a toggle) makes it editable, shows loss and "Within tolerance", and adds a within-tolerance filter and a choice of sorting by loss or Ra.
+- The optimal blend is shown first: the exact blend if there is one, otherwise the closest. In advanced mode, if the closest is outside tolerance, the closest within-tolerance blend is shown too, when it exists.
+- Single, pair and triple searches each have a button and show the top `TOP_N`, with a "Show all results" toggle that expands in place.
+- Pair and triple lists leave out blends with any share below `MIN_SHARE`. In advanced mode a combination has a second row for its within-tolerance blend if its unboxed optimum is outside tolerance.
+- Results are gated by `st.session_state["request"]`, so editing the data, target, tolerance or mode clears them.
+- Searches are cached with `st.cache_data`, so filtering and sorting don't recompute them.
+- Streamlit drops the state of widgets that aren't rendered on a run, so avoid views that skip the input widgets. Keep the "Show all results" label constant, as changing it resets the toggle.
 
 ## Known state
 
-- `tests/test_convex_optimisation.py` is stale: it imports `convex_optimisation` (`get_weights`, `objective_func`, `solvent_optimisation`), a module that no longer exists, so the suite fails at collection. `blend_search.py` has no tests yet. `tests/data/results_reference.csv` belongs to the old module. Tests use `xfail_strict = true`.
-- `todo.txt` (git-ignored) holds the owner's roadmap (docs, Carathéodory reduction for triples, CLI/API, Docker, hosting). The owner only wants to review `blend_search.py` logic and how the app uses it.
+- Some docstrings and comments are out of date and due to be rewritten: the `blend_search.py` module docstring shows an old API, and `_box_lp` and `solve_qp_box` mention a removed `tol` argument.
+- `README.md` still describes double-click launchers that have been removed. Launchers will be redone on a separate branch.
+- `pyproject.toml` still has pytest and coverage settings, and `.gitattributes` still has launcher rules.
+- `todo.txt` (git-ignored) holds the owner's roadmap. The owner only wants to review the solver logic and how the app uses it.
