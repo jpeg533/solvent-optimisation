@@ -20,6 +20,7 @@ from blend_search import (
 )
 
 EXAMPLE_DATA = Path(__file__).parent / "example_data" / "hsp_solvents.csv"
+THEORY = Path(__file__).parent / "docs" / "theory.md"
 PROPERTIES = ["δD", "δP", "δH"]
 # Markdown (LaTeX) versions of the symbols, for labels and messages
 SYMBOLS = {"δD": r"$\delta_\mathrm{D}$", "δP": r"$\delta_\mathrm{P}$", "δH": r"$\delta_\mathrm{H}$", "Ra": r"$R_\mathrm{a}$"}
@@ -168,6 +169,9 @@ def show_search(problem, size, title, button_label, advanced):
 st.set_page_config(page_title="Solvent Combinations", layout="wide")
 st.title("Solvent Combinations")
 st.caption("Find solvent blends whose Hansen solubility parameters match a target.")
+with st.expander("Theory: the mathematics behind the search"):
+    # The file's own title repeats the page title, so leave it out
+    st.markdown(THEORY.read_text(encoding="utf-8").removeprefix("# Solvent Combinations\n"))
 
 # --- 1. Data ---------------------------------------------------------------
 st.header("1. Solvent data")
