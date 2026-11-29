@@ -402,27 +402,30 @@ def find_hull_blend(problem: Problem) -> Blend | None:
     return _make_blend(problem, support, weights[support])
 
 
-def is_feasible(problem):
+def is_box_feasible(problem: Problem) -> bool:
     """True if some blend of the solvents is inside the tolerance box."""
-    return _box_lp(problem.scaled_solvents, problem.scaled_target) is not None
+    return _box_lp(problem.scaled_solvents, problem.scaled_target, problem.tolerance) is not None
 
 
-def find_optimal_blend(problem, enforce_box):
-    """Blend closest to the target using at most n_properties + 1 solvents.
-
-    With enforce_box the blend must be inside the tolerance box (check is_feasible first).
-    """
+def find_optimal(problem):
+    """Find optimal blend ignoring tolerance box."""
     A, t = problem.scaled_solvents, problem.scaled_target
-    if enforce_box:
-        weights = _solve_qp_box(A, t)
-    else:
-        weights = _solve_qp(A, t)
+    weights = _solve_qp(A, t)
     weights = _reduce_support(A, weights)
     support = np.flatnonzero(weights > 0)
     return _make_blend(problem, support, weights[support])
 
 
-
+def find_optimal_box(problem):
+    """Find optimal blend inside the tolerance box."""
+    A, t = problem.scaled_solvents, problem.scaled_target
+    try:
+        weights = _solve_qp_box(A, t, problem.tolerance)
+    except ValueError:
+        return None
+    weights = _reduce_support(A, weights)
+    support = np.flatnonzero(weights > 0)
+    return _make_blend(problem, support, weights[support])
 
 
 def find_pair_blends(problem):
