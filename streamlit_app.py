@@ -21,6 +21,11 @@ from blend_search import (
 
 EXAMPLE_DATA = Path(__file__).parent / "example_data" / "hsp_solvents.csv"
 PROPERTIES = ["δD", "δP", "δH"]
+# Markdown (LaTeX) versions of the symbols, for labels and messages
+SYMBOLS = {"δD": r"$\delta_\mathrm{D}$", "δP": r"$\delta_\mathrm{P}$", "δH": r"$\delta_\mathrm{H}$", "Ra": r"$R_\mathrm{a}$"}
+COLUMNS_TEXT = ", ".join(SYMBOLS[name] for name in PROPERTIES)
+# Table headers are plain text, so they spell out the subscripts
+HEADERS = {"δD": "delta_D", "δP": "delta_P", "δH": "delta_H", "Ra": "R_a"}
 # The loss is the squared tolerance-scaled distance, so these tolerances make it equal to Ra²
 RA_TOLERANCE = (0.5, 1.0, 1.0)
 TOP_N = 10
@@ -49,7 +54,9 @@ def show_table(table, advanced, **kwargs):
     """Show a blends table. Loss and tolerance only mean something to the user in advanced mode."""
     name = "Solvent" if "Solvent" in table else "Blend"
     columns = [name, *PROPERTIES, "Ra"] + (["Loss", "Within tolerance"] if advanced else [])
-    formats = {name: st.column_config.NumberColumn(format="%.3f") for name in [*PROPERTIES, "Ra", "Loss"]}
+    formats = {
+        name: st.column_config.NumberColumn(HEADERS.get(name), format="%.3f") for name in [*PROPERTIES, "Ra", "Loss"]
+    }
     st.dataframe(table[columns], hide_index=True, column_config=formats, **kwargs)
 
 
@@ -62,7 +69,7 @@ def show_optimal(problem, advanced):
 
     closest = find_optimal(problem)
     if not advanced:
-        st.info("The target can't be matched exactly. This blend is the closest possible (lowest Ra).")
+        st.info(f"The target can't be matched exactly. This blend is the closest possible (lowest {SYMBOLS['Ra']}).")
         show_table(blends_table(problem, [closest]), advanced)
         return
 
@@ -138,7 +145,10 @@ def show_search(problem, size, title, button_label, advanced):
     if advanced:
         if st.toggle("Only show results within tolerance", key=f"within_{size}"):
             table = table[table["Within tolerance"]]
-        sort_by = st.radio("Sort by (lowest first)", ["Loss", "Ra"], horizontal=True, key=f"sort_{size}")
+        sort_by = st.radio(
+            "Sort by (lowest first)", ["Loss", "Ra"], format_func=lambda option: SYMBOLS.get(option, option),
+            horizontal=True, key=f"sort_{size}",
+        )
 
     if table.empty:
         st.info("No results to show.")
@@ -162,7 +172,7 @@ st.caption("Find solvent blends whose Hansen solubility parameters match a targe
 # --- 1. Data ---------------------------------------------------------------
 st.header("1. Solvent data")
 uploaded = st.file_uploader(
-    "CSV with no header row and four columns: solvent name, δD, δP, δH.",
+    f"CSV with no header row and four columns: solvent name, {COLUMNS_TEXT}.",
     type="csv",
 )
 if uploaded is None:
@@ -175,7 +185,7 @@ except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError) as 
     st.error(f"Couldn't read the file: {error}")
     st.stop()
 if solvents.shape[1] != 4:
-    st.error(f"The file needs four columns (solvent name, δD, δP, δH), but it has {solvents.shape[1]}.")
+    st.error(f"The file needs four columns (solvent name, {COLUMNS_TEXT}), but it has {solvents.shape[1]}.")
     st.stop()
 solvents.columns = ["Solvent", *PROPERTIES]
 solvents[PROPERTIES] = solvents[PROPERTIES].apply(pd.to_numeric, errors="coerce")
@@ -190,7 +200,7 @@ names = solvents["Solvent"].astype(str).tolist()
 matrix = solvents[PROPERTIES].to_numpy(dtype=float)
 
 with st.expander(f"Preview data ({len(solvents)} solvents)"):
-    st.dataframe(solvents, hide_index=True)
+    st.dataframe(solvents, hide_index=True, column_config={name: HEADERS[name] for name in PROPERTIES})
 
 # --- 2. Target -------------------------------------------------------------
 st.header("2. Target")
@@ -199,12 +209,12 @@ target, tolerance = [], []
 for name, default_tolerance, column in zip(PROPERTIES, RA_TOLERANCE, st.columns(len(PROPERTIES))):
     with column:
         target.append(st.number_input(
-            f"Target {name}", value=round(float(solvents[name].mean()), 1), step=0.1, format="%.4f",
+            f"Target {SYMBOLS[name]}", value=round(float(solvents[name].mean()), 1), step=0.1, format="%.4f",
             key=f"target_{name}",
         ))
         if advanced:
             tolerance.append(st.number_input(
-                f"Tolerance {name} (±)", value=default_tolerance, min_value=0.0001, step=0.1, format="%.4f",
+                f"Tolerance {SYMBOLS[name]} (±)", value=default_tolerance, min_value=0.0001, step=0.1, format="%.4f",
                 key=f"tolerance_{name}",
             ))
 if not advanced:
@@ -228,7 +238,7 @@ st.subheader("Optimal blend")
 if advanced:
     st.caption("Loss is the squared distance from the target, with each property measured in units of its tolerance.")
 else:
-    st.caption("Ra is the Hansen distance from the target: lower is better.")
+    st.caption(f"{SYMBOLS['Ra']} is the Hansen distance from the target: lower is better.")
 show_optimal(problem, advanced)
 
 show_search(problem, 1, "Single solvents", "List closest single solvents", advanced)
