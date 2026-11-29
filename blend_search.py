@@ -125,6 +125,13 @@ def find_optimal_box(problem):
     return _make_blend(problem, support, weights[support])
 
 
+def find_single_blends(problem):
+    """Return a list of Blend objects for every solvent on its own, sorted by loss, lowest first."""
+    blend_list = [_make_blend(problem, (i,), np.ones(1)) for i in range(problem.n_solvents)]
+    blend_list.sort(key=lambda blend: blend.loss)
+    return blend_list
+
+
 def find_pair_blends(problem):
     """Return a list of Blend objects for every pair of solvents, optimised to minimise
     |residual|^2"""
