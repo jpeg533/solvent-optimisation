@@ -68,20 +68,24 @@ class Blend:
     in_tolerance: bool | None
 
 
-def _make_blend(problem, indices, weights):  # TODO: remove this function and create Blend from public functions. Need to only return non-zero weights
+def _make_blend(problem, indices, weights, boxed=False):
     scaled_point = weights @ problem.scaled_solvents[list(indices)]
     scaled_residual = scaled_point - problem.scaled_target
 
     fitted_point = scaled_point * problem.tolerance
     residual = fitted_point - problem.target
     R_a = np.sqrt(np.array([4, 1, 1]) @ (residual**2))
+    if boxed:
+        in_tolerance = bool(np.all(residual <= problem.tolerance + BOX_SLACK))
+    else:
+        in_tolerance = None
     return Blend(
         indices=tuple(int(i) for i in indices),
         weights=weights,
         properties=scaled_point * problem.tolerance,
         loss=float(scaled_residual @ scaled_residual),
         R_a=float(R_a),
-        in_tolerance=bool(np.abs(residual).max() <= 1 + BOX_SLACK),
+        in_tolerance=in_tolerance
     )
 
 
@@ -352,9 +356,7 @@ def _optimal_pairs(A, t):
     dd = (d*d).sum(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         w_closest = np.where(dd > 0, np.clip(((t - b) * d).sum(axis=1) / dd, 0, 1), 1.0)
-    residual = b + w_closest[:, None] * d - t
-    loss = (residual ** 2).sum(axis=1)
-    return w_closest, loss
+    return w_closest, i, j
 
 
 def _optimal_pairs_box(A, t, tol):
@@ -384,9 +386,7 @@ def _optimal_pairs_box(A, t, tol):
         return None
 
     w_closest_box = np.where(feasible, np.clip(w_closest, w_low, w_high), np.nan)
-    residual = b + w_closest_box[:, None] * d - t
-    loss = np.where(feasible, (residual ** 2).sum(axis=1), np.inf)
-    return w_closest_box, loss
+    return w_closest_box, i, j
 
     
 # --- Public API ---
@@ -425,9 +425,57 @@ def find_optimal_box(problem):
         return None
     weights = _reduce_support(A, weights)
     support = np.flatnonzero(weights > 0)
-    return _make_blend(problem, support, weights[support])
+    return _make_blend(problem, support, weights[support], boxed=True)
 
 
+def find_pair_blends(problem):
+    """Return a list of Blend objects for every pair of solvents, optimised to minimise
+    |residual|^2"""
+    A, t = problem.scaled_solvents, problem.scaled_target
+    if problem.n_solvents < 2:
+        raise ValueError("Need at least 2 solvents to find pair blends.")
+    
+    w_closest, i, j = _optimal_pairs(A, t)
+    blend_list = []
+    for k in range(len(w_closest)):
+        blend = _make_blend(
+            problem,
+            (i[k], j[k]),
+            np.array([w_closest[k], 1 - w_closest[k]])
+        )
+        blend_list.append(blend)
+    blend_list.sort(key=lambda blend: blend.loss)
+    return blend_list
+
+
+def find_pair_blends_box(problem):
+    """Return a list of Blend objects for every pair of solvents, optimised to minimise
+    |residual|^2, and inside the tolerance box."""
+    A, t = problem.scaled_solvents, problem.scaled_target
+    if problem.n_solvents < 2:
+        raise ValueError("Need at least 2 solvents to find pair blends.")
+    
+    result = _optimal_pairs_box(A, t, problem.tolerance)
+    if result is None:
+        return []
+    
+    w_closest_box, i, j = result
+    blend_list = []
+    for k in range(len(w_closest_box)):
+        if np.isnan(w_closest_box[k]):
+            continue
+        blend = _make_blend(
+            problem,
+            (i[k], j[k]),
+            np.array([w_closest_box[k], 1 - w_closest_box[k]]),
+            boxed=True
+        )
+        blend_list.append(blend)
+    blend_list.sort(key=lambda blend: blend.loss)
+    return blend_list
+
+
+    
 def find_pair_blends(problem):
     """Every pair of solvents with a blend inside the tolerance box, plus the closest pair. Closed form."""
     A, t = problem.scaled_solvents, problem.scaled_target
