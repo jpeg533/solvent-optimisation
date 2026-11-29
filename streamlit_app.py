@@ -165,8 +165,8 @@ def show_search(problem, size, title, button_label, advanced):
         show_table(table.head(TOP_N), advanced)
 
 
-st.set_page_config(page_title="Solvent Optimiser", layout="wide")
-st.title("Solvent Optimiser")
+st.set_page_config(page_title="Solvent Combinations", layout="wide")
+st.title("Solvent Combinations")
 st.caption("Find solvent blends whose Hansen solubility parameters match a target.")
 
 # --- 1. Data ---------------------------------------------------------------
