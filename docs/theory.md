@@ -48,10 +48,10 @@ with $\mathbf{1}$ taken to be the $n$-dimensional vector of all ones. We will us
 Existence of a solution depends on whether $\mathbf{t} \in \text{Conv}(S)$, where $\text{Conv}(S)$ is the convex hull of $S$ (the set of all convex combinations of $S$). It can be set up as a linear programming (LP) problem, and if there is a feasible region, all points in this region are valid solutions.
 
 ### Tolerance
-Practically, it may be that $\mathbf{t}$ can not be achieved exactly (it lies outside the convex hull of $S$), but it may be satisfiable to be within some margin of error. Let $\boldsymbol{\epsilon} \in \mathbb{R}^d_{\gt 0}$ be the tolerance vector, such that we are satisfied to be within $\epsilon_i$ of the target for each property $i$. Then, for a formal definition, we set $D = \text{diag}(\boldsymbol{\epsilon})$ and define
+Practically, it may be that $\mathbf{t}$ can not be achieved exactly (it lies outside the convex hull of $S$), but it may be satisfiable to be within some margin of error. Let $\boldsymbol{\epsilon} \in \mathbb{R}^d_{\gt 0}$ be the tolerance vector, such that we are satisfied to be within $\epsilon_i$ of the target for each property $i$. Let
 
 $$
-B = \{\mathbf{y} \in \mathbb{R}^d : ||D^{-1}(\mathbf{y} - \mathbf{t})||_\infty \leq 1\}
+B = \{\mathbf{y} \in \mathbb{R}^d : |\mathbf{y} - \mathbf{t}| \leq \boldsymbol{\epsilon}\}
 $$
 
 to be the bounding box. We then seek $\mathbf{w}$ such that $A^T\mathbf{w} \in B$, subject to the same conditions on $\mathbf{w}$ to satisfy a convex combination as above.
@@ -69,26 +69,49 @@ subject to the convexity constraints - i.e. minime the sum of square differences
 
 This does not consider the tolerance vector, but this can be included as extra constraints, seeking to minimise the $L_2$ distance within the tolerance box (there is no guarantee the global minimum lies within the box). However, simply adding this as a constraint gives equal weighting to each property. If we have a non-uniform tolerance vector, we may wish for the objective function to consider this. For example, if $\boldsymbol{\epsilon} = (\xi, 2\xi, 2\xi)$, we wish to put more weighting on minimising the first property in the objective function, as the tolerance implies that this property is more important.
 
-This can be achieved by pre-multiplying by a matrix $D^{-1} = \text{diag}(1/\boldsymbol{\epsilon})$, i.e. the matrix with diagonal values corresponding to the reciprocal of the tolerance vector, so that the objectve function becomes
+This can be achieved by defining a matrix $D = \text{diag}(\boldsymbol{\epsilon})$, the matrix with diagonal values according to the tolerance vector, and pre-multiplying by its inverse, $D^{-1} = \text{diag}(1/\boldsymbol{\epsilon})$, so that the objectve function becomes
 
 $$
 ||D^{-1}(A^T\mathbf{w} - \mathbf{t})||_2^2.
 $$
 
-Equivalently, we can define $D = \text{diag}(\boldsymbol{\epsilon})$, then $\tilde{A} = AD^{-1}$ and $\tilde{\mathbf{t}} = D^{-1}\mathbf{t}$ and minimise
+### Scaling Solvent Space
+
+Rather than introducing $D^{-1}$ to the objective function, we can instead first scale the space of solvents and the target vector. We scale each solvent vector by left-multiplying by $D^{-1}$, $\tilde{\mathbf{a}} = D^{-1}\mathbf{a}$ (or all all at once by defining $\tilde{A} = AD^{-1}$). Then we have 
+
+$$
+\tilde{S} = \{\tilde{\mathbf{a}}_1, \tilde{\mathbf{a}}_2, ..., \tilde{\mathbf{a}}_n\} \subset \mathbb{R}^d.
+$$
+
+We do the same for the target vector, letting $\tilde{\mathbf{t}} = D^{-1}\mathbf{t}$. It is then straightforward to show that
+
+$$
+\tilde{\mathbf{t}} \in \text{Conv}(\tilde{S}) \iff \mathbf{t} \in \text{Conv}(S).
+$$
+
+Then, the objective function for the QP is simply
 
 $$
 ||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_2^2,
 $$
 
-where the tolerance box constraint is now
+and the tolerance box $\tilde{B}$, is now
+
+$$
+\tilde{B} = \{\mathbf{y} \in \mathbb{R}^d : |\mathbf{y} - \tilde{\mathbf{t}}| \leq \mathbf{1}\},
+$$
+
+so the constraint becomes
 
 $$
 ||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_\infty \leq 1.
 $$
 
-This can then be solved with a QP solver. 
+This is then ready for solution with a QP solver.
 
+TODO: The tolerance box is assumed to use the same tolerance vector that is used to scale the objective function, however this need not be the case.
+
+From this point onwards, we assume the scaling has been applied and drop the ~ for simplicity. The problems are equivalent for uniform tolerance vectors: the objective function is just scaled by a scalar so optimums are equivalent.
 
 ## Carathéodory's Theorem
 It is likely that for even moderately large $n$, it will be impractical to combine $n$ solvents. However, we can prove mathematically that if the optimal fitted point is $\mathbf{b} = A^T\mathbf{w}^{\prime}$, then there is some $\mathbf{w}^*$, such that $\mathbf{b} = A^T\mathbf{w}^*$, with support of size at most $d + 1$. In the case of combining solvents, $d = 3$, so this is equivalent to saying that we can achieve the optimal combination with at most $4$ solvents.
@@ -150,7 +173,7 @@ Hence, by setting $\mathbf{w^*}$ to have the updated weights $\lambda_i^*$, we h
 Note that this method for reducing the support can also be refitted as a proof of Carathéodory's theorem.
 
 ### Special Case if $\mathbf{t} \notin \text{Conv}(S)$
-If the target lies in the convex hull of $S$, then we have shown it can be achieved exactly with at most $d + 1$ points. However, if the target lies outside $\text{Conv}(S)$, then the optimal fitted point $\mathbf{b} = A^T\mathbf{w}$ that minimises $||\mathbf{b} - \mathbf{t}||_2^2$ or $||E(\mathbf{b} - \mathbf{t})||_2^2,$ can be achieved with a combination of at most $d$ points.
+We have shown that any convex combination of solvents can be achieved with at most $d + 1 (=4)$ points (solvents). However, if the target lies outside $\text{Conv}(S)$, then we can go one furhter and show that the optimal fitted point $\mathbf{b} = A^T\mathbf{w}$ that minimises $||\mathbf{b} - \mathbf{t}||_2^2$ or $||E(\mathbf{b} - \mathbf{t})||_2^2,$ can be achieved with a combination of at most $d$ points.
 
 For our application, this means that either the target can be achieved exactly with at most $d+1=4$ solvents, or, if the target cannot be achieved exactly, a combination that is optimally close can be achieved with at most $d=3$ solvents.
 
