@@ -220,6 +220,8 @@ We have $\mathbf{a}\cdot\mathbf{a}_i \leq c$ for all $i$ by (6), but, since $\su
 
 Hence, $\mathbf{p}$ lies in the convex hull of some points in $H$, which is $(d-1)$ dimensional, so we can apply Caratheodory's theorem and get $\mathbf{p}$ expressed as a combination of $d$ points. $\square$
 
+---
+
 _We now show that the result holds with the tolerance box constraint._
 
 Here we show that if $\mathbf{t} \notin \text{Conv}(S)$, then the optimum point $\mathbf{p} \in \text{Conv}(S) \cap B$, which minimises $f(\mathbf{y}) = ||\mathbf{y} - \mathbf{t}||_2^2,$ can be achieved with at most $d$ points in $S$.
@@ -228,7 +230,19 @@ __Proof__:
 
 Let $P = \text{Conv}(S)$ and let $Q = P \cap B \neq \empty$. Suppose $\mathbf{t} \notin P$. Let $\mathbf{p} \in Q$ be the optimum point such that $f(\mathbf{p}) \leq f(\mathbf{y})\ \forall\ \mathbf{y} \in Q$.
 
-Note that we can use the reduction from the previous section directly, even though we have $d$-dimensional vectors. This is because the column rank of the augmented matrix $M$ (4) will be at most $d$ when points are in $H$.
+We first need to show that $\mathbf{p}$ lies on the boundary of $P$. If $P$ has no interior, i.e. lies within a $(d-1)$ dimensional plane, we are done. So suppose $P$ has an interior and that $\mathbf{p}$ is in the interior.
+
+Then, there exists some ball $U$ around $\mathbf{p}$ such that $U \subset P$.
+
+Note $\mathbf{p} \neq \mathbf{t}$ since $\mathbf{t} \notin P$. Then for small $\theta$, the point $\mathbf{b} = \mathbf{p} + \theta(\mathbf{t} - \mathbf{p})$ is in $U \subset P$.
+
+$\mathbf{b} \in B$, since $\mathbf{p}, \mathbf{t} \in B$ and $B$ is convex. So $\mathbf{b} \in Q$. $f(\mathbf{b}) = (1 - \theta)^2f(\mathbf{p}) \lt f(\mathbf{p})$ since $\theta > 0$ and is small ($< 1$). This contradicts minimality of $\mathbf{p}$ over $Q$, so $\mathbf{p}$ must be on the boundary of $P$.
+
+The supporting hyperplane theorem states that there is some $\mathbf{n} \neq 0$ s.t. $\mathbf{n}\cdot\mathbf{y} \leq \mathbf{n}\cdot\mathbf{p}$ for all $\mathbf{y} \in P$. Hence, steps (6) and (7) can be repeated from the above proof, with $\mathbf{n}$ in place of $\mathbf{a}$. $\square$
+
+---
+
+_Note that we can use the reduction from the previous section directly, even though we have $d$-dimensional vectors. This is because the column rank of the augmented matrix $M$ (4) will be at most $d$ when points are in $H$._
 
 ## Combinations with Fewer Components
 This reduction does not apply to fewer components, and so if we desire a combination fewer than $d+1$ vectors from $S$, we must use an alternative approach. This is done by the following:
