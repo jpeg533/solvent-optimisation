@@ -173,11 +173,13 @@ Hence, by setting $\mathbf{w^*}$ to have the updated weights $\lambda_i^*$, we h
 Note that this method for reducing the support can also be refitted as a proof of Carathéodory's theorem.
 
 ### Special Case if $\mathbf{t} \notin \text{Conv}(S)$
-We have shown that any convex combination of solvents can be achieved with at most $d + 1 (=4)$ points (solvents). However, if the target lies outside $\text{Conv}(S)$, then we can go one furhter and show that the optimal fitted point $\mathbf{b} = A^T\mathbf{w}$ that minimises $||\mathbf{b} - \mathbf{t}||_2^2$ or $||E(\mathbf{b} - \mathbf{t})||_2^2,$ can be achieved with a combination of at most $d$ points.
+We have shown that any convex combination of solvents can be achieved with at most $d + 1 (=4)$ points (solvents). However, if the target lies outside $\text{Conv}(S)$, then we can go one furhter and show that the optimal fitted point $\mathbf{b} = A^T\mathbf{w}$ that minimises $||\mathbf{b} - \mathbf{t}||_2^2$ can be achieved with a combination of at most $d$ points.
 
 For our application, this means that either the target can be achieved exactly with at most $d+1=4$ solvents, or, if the target cannot be achieved exactly, a combination that is optimally close can be achieved with at most $d=3$ solvents.
 
-We prove this below first for the unboxed
+We prove this below first for the unboxed case.
+
+
 
 ## Combinations with Fewer Components
 This reduction does not apply to fewer components, and so if we desire a combination fewer than $d+1$ vectors from $S$, we must use an alternative approach. This is done by the following:
