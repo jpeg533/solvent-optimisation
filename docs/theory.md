@@ -72,7 +72,7 @@ This does not consider the tolerance vector, but this can be included as extra c
 This can be achieved by defining a matrix $D = \text{diag}(\boldsymbol{\epsilon})$, the matrix with diagonal values according to the tolerance vector, and pre-multiplying by its inverse, $D^{-1} = \text{diag}(1/\boldsymbol{\epsilon})$, so that the objectve function becomes
 
 $$
-||D^{-1}(A^T\mathbf{w} - \mathbf{t})||_2^2.
+||D^{-1}(A^T\mathbf{w} - \mathbf{t})||_2^2. \tag{1}
 $$
 
 ### Scaling Solvent Space
@@ -89,7 +89,7 @@ $$
 \tilde{\mathbf{t}} \in \text{Conv}(\tilde{S}) \iff \mathbf{t} \in \text{Conv}(S).
 $$
 
-Then, the objective function for the QP is simply
+Then, the objective function (1) for the QP is now simply
 
 $$
 ||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_2^2,
@@ -135,15 +135,15 @@ $$
 \sum_{i=2}^m\mu_i(\mathbf{x}_i - \mathbf{x}_1) = 0
 $$
 
-Then, define $\mu_1 = -\sum_{i=2}^m\mu_i \implies \sum_{i=1}^m\mu_i = 0$ (1). Expanding the above gives $\sum_{i=1}^m\mu_i\mathbf{x}_i = 0$ (2).
+Then, define $\mu_1 = -\sum_{i=2}^m\mu_i \implies \sum_{i=1}^m\mu_i = 0$ (2). Expanding the above gives $\sum_{i=1}^m\mu_i\mathbf{x}_i = 0$ (3).
 
-To find $\boldsymbol{\mu} = (\mu_1, ..., \mu_m)$ that satisfies (1) and (2), we seek a vector in the null space of
+To find $\boldsymbol{\mu} = (\mu_1, ..., \mu_m)$ that satisfies (2) and (3), we seek a vector in the null space of
 
 $$
 M = \begin{pmatrix}
 \mathbf{x}_1 & \mathbf{x}_2 & ... & \mathbf{x_m} \\
 1 & 1 & ... & 1
-\end{pmatrix},
+\end{pmatrix}, \tag{4}
 $$
 
 with columns the vectors $\mathbf{x}_i$ appended with a $1$. This can be found with Gaussian elimination or singular value decomposition.
@@ -160,13 +160,13 @@ $$
 \sum_{i=1}^m\lambda_i^* = \sum_{i=1}^m\lambda_i -r^*\sum_{i=1}^m\mu_i = 1 - 0 = 1,
 $$
 
-where we have used property (1), while
+where we have used property (2), while
 
 $$
 \sum_{i=1}^m\lambda_i^*\mathbf{x}_i = \sum_{i=1}^m\lambda_i\mathbf{x}_i -r^*\sum_{i=1}^m\mu_i\mathbf{x}_i = \mathbf{p} - 0 = \mathbf{p},
 $$
 
-using property (2). Furthermore, for the index/indices $k$ that achieve the minimality $r^*$, we have $\lambda_k^* = \lambda_k - \frac{\lambda_k}{\mu_k}\mu_k = 0$.
+using property (3). Furthermore, for the index/indices $k$ that achieve the minimality $r^*$, we have $\lambda_k^* = \lambda_k - \frac{\lambda_k}{\mu_k}\mu_k = 0$.
 
 Hence, by setting $\mathbf{w^*}$ to have the updated weights $\lambda_i^*$, we have $\text{supp}(\mathbf{w^*}) \leq \text{supp}(\mathbf{w}) - 1$. We can then repeat until $\text{supp}(\mathbf{w^*}) \leq d+1$.
 
@@ -177,9 +177,40 @@ We have shown that any convex combination of solvents can be achieved with at mo
 
 For our application, this means that either the target can be achieved exactly with at most $d+1=4$ solvents, or, if the target cannot be achieved exactly, a combination that is optimally close can be achieved with at most $d=3$ solvents.
 
-We prove this below first for the unboxed case.
+This comes from the fact that the closest point in a convex hull to a point outside of it, must lie on the boundary of the convex hull. The boundary has dimension $d - 1$ (for intuition, think any point on the boundary of a 2D polygon lies on a 1D line, on which any point can be expressed as a convex combination of the two vertices), and then Carathéodory's theorem applies and we get a combination of at most $(d - 1) + 1 = d$ points. We prove this formally below.
 
+_Firstly, we consider the unboxed case:_
 
+Here we show that if $\mathbf{t} \notin \text{Conv}(S)$, then the optimum point $\mathbf{p} \in \text{Conv}(S)$, which minimises $f(\mathbf{y}) = ||\mathbf{y} - \mathbf{t}||_2^2,$ can be achieved with at most $d$ points in $S$.
+
+__Proof__:
+
+Let $P = \text{Conv}(S)$ and suppose $\mathbf{t} \notin P$. Let $\mathbf{p} \in P$ be the optimum point such that $f(\mathbf{p}) \leq f(\mathbf{y})\ \forall\ \mathbf{y} \in P$.
+
+Let $\mathbf{y} \in P$, then consider $\mathbf{b} = \mathbf{p} + \theta(\mathbf{y} - \mathbf{p})$, $\theta \in [0,1]$, the parameterised segment from $\mathbf{p}$ to $\mathbf{y}$.
+
+$\mathbf{b} \in P$ since $\mathbf{p}, \mathbf{y} \in P$ and $P$ is convex.
+
+Then let $\mathbf{a} = (\mathbf{t} - \mathbf{p})$. If $\mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) > 0$, then there exists some $\theta \in (0,1]$ such that $f(\mathbf{b}) < f(\mathbf{p})$. This is a contradiction by minimality of $\mathbf{p}$ on $f$ over $P$. Hence
+
+$$
+\mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) \leq 0 \implies \mathbf{a}\cdot\mathbf{y} \leq \mathbf{a}\cdot\mathbf{p}\ \ \forall\ \ \mathbf{y} \in P. \tag{5}
+$$
+
+Since $\mathbf{a} \neq 0$ by the fact that $\mathbf{t} \notin P$, we can then define $H = \{\mathbf{x} : \mathbf{a}\cdot\mathbf{x} = \mathbf{a}\cdot\mathbf{p}\}$ to be the $(d-1)$ dimensional affine hyperplane.
+
+Since $\mathbf{p} \in P$, $\mathbf{p} = \sum_{i \in I}\lambda_i\mathbf{a}_i$, $\lambda_i > 0$, $\sum_{i \in I}\lambda_i = 1$, $\mathbf{a}_i \in S$. We now show that each $\mathbf{a_i} \in H$.
+
+Let $c = \mathbf{a}\cdot\mathbf{p}$. Then,
+
+$$
+c = \mathbf{a}\cdot\left(\sum_{i \in I}\lambda_i\mathbf{a}_i\right) = \sum_{i \in I}\lambda_i\mathbf{a}\cdot\mathbf{a}_i. \tag{6}
+$$
+We have $\mathbf{a}\cdot\mathbf{a}_i \leq c$ for all $i$ by (5), but, since $\sum_{i \in I}\lambda_i = 1$ and $\lambda_i > 0$, the only way (6) holds is if this bound is met exactly, so $\mathbf{a}\cdot\mathbf{a}_i = c$ for all $i$. Hence $\mathbf{a}_i \in H$ for all $i$.
+
+Hence, $\mathbf{p}$ lies in the convex hull of some points in $H$, which is $(d-1)$ dimensional, so we can apply Caratheodory's theorem and get $\mathbf{p}$ expressed as a combination of $d$ points.
+
+Note that we can use the reduction from the previous section directly, even though we have $d$-dimensional vectors. This is because the column rank of the augmented matrix $M$ (4) is at most $(d-1)$.
 
 ## Combinations with Fewer Components
 This reduction does not apply to fewer components, and so if we desire a combination fewer than $d+1$ vectors from $S$, we must use an alternative approach. This is done by the following:
