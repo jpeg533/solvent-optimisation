@@ -65,23 +65,30 @@ $$
 ||A^T\mathbf{w} - \mathbf{t}||_2^2,
 $$
 
-subject to the convexity constraints.
+subject to the convexity constraints - i.e. minime the sum of square differences between the fitted point and target.
 
-This does not consider the tolerance vector, but this can be included as extra constraints, seeking to minimise the $L_2$ distance within the tolerance box (there is no guarantee the global minimum lies within the box). However, this gives equal weighting to each property. If we have a non-uniform tolerance vector, we may wish for the objective function to consider this. For example, if $\boldsymbol{\epsilon} = (\xi, 2\xi, 2\xi)$, we wish to put more weighting on minimising the first property in the objective function, as the tolerance implies that this property is more important.
+This does not consider the tolerance vector, but this can be included as extra constraints, seeking to minimise the $L_2$ distance within the tolerance box (there is no guarantee the global minimum lies within the box). However, simply adding this as a constraint gives equal weighting to each property. If we have a non-uniform tolerance vector, we may wish for the objective function to consider this. For example, if $\boldsymbol{\epsilon} = (\xi, 2\xi, 2\xi)$, we wish to put more weighting on minimising the first property in the objective function, as the tolerance implies that this property is more important.
 
-This can be achieved byscal pre-multiplying by a matrix $E = \text{diag}(1/\boldsymbol{\epsilon})$, i.e. the matrix with diagonal values corresponding to the reciprocal of the tolerance vector, so that the objectve function becomes
+This can be achieved by pre-multiplying by a matrix $D^{-1} = \text{diag}(1/\boldsymbol{\epsilon})$, i.e. the matrix with diagonal values corresponding to the reciprocal of the tolerance vector, so that the objectve function becomes
 
 $$
-||E(A^T\mathbf{w} - \mathbf{t})||_2^2.
+||D^{-1}(A^T\mathbf{w} - \mathbf{t})||_2^2.
 $$
 
 Equivalently, we can define $D = \text{diag}(\boldsymbol{\epsilon})$, then $\tilde{A} = AD^{-1}$ and $\tilde{\mathbf{t}} = D^{-1}\mathbf{t}$ and minimise
 
 $$
-||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_2^2.
+||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_2^2,
 $$
 
-_Note that in the above, $E = D^{-1}$._
+where the tolerance box constraint is now
+
+$$
+||\tilde{A}^T\mathbf{w} - \tilde{\mathbf{t}}||_\infty \leq 1.
+$$
+
+This can then be solved with a QP solver. 
+
 
 ## Carathéodory's Theorem
 It is likely that for even moderately large $n$, it will be impractical to combine $n$ solvents. However, we can prove mathematically that if the optimal fitted point is $\mathbf{b} = A^T\mathbf{w}^{\prime}$, then there is some $\mathbf{w}^*$, such that $\mathbf{b} = A^T\mathbf{w}^*$, with support of size at most $d + 1$. In the case of combining solvents, $d = 3$, so this is equivalent to saying that we can achieve the optimal combination with at most $4$ solvents.
