@@ -1,8 +1,8 @@
 # Solvent Combinations
 
-This page discusses the mathematics behind combining solvents to achieve some target properties (or as close to as possible). This will be written from a mathematical perspective, and as such will abstract away the Chemistry concepts, although the intention is for this to be clear.
+This page discusses the mathematics behind combining solvents to achieve some target properties (or as close to as possible). This will be written from a mathematical perspective, and as such will abstract away the chemistry concepts, although the intention is for it to be clear what the results mean in terms of the chemistry.
 
-_NOTE: THIS IS CURRENTLY A WORK IN PROGRESS
+_NOTE: THIS IS CURRENTLY A WORK IN PROGRESS_
 
 _Note that throughout, vectors are considered to be column vectors, unless stated otherwise._
 
@@ -40,7 +40,7 @@ $$
 to be the matrix formed from having each vector $\mathbf{a}_i$ as row $i$, we have:
 
 $$
-A^T\mathbf{w} - \mathbf{t},\ \ \mathbf{1}^T\mathbf{w} = 1,\ \ \mathbf{w} \in \mathbb{R}^n_{\geq 0}
+A^T\mathbf{w} - \mathbf{t} = 0,\ \ \mathbf{1}^T\mathbf{w} = 1,\ \ \mathbf{w} \in \mathbb{R}^n_{\geq 0}
 $$
 
 with $\mathbf{1}$ taken to be the $n$-dimensional vector of all ones. We will use the latter formulation from now on. 
