@@ -65,6 +65,6 @@ Three source files at the repo root, each depending only on the ones below it:
 ## Known state
 
 - Some docstrings and comments are out of date and due to be rewritten: the `blend_search.py` module docstring shows an old API, and `_box_lp` and `solve_qp_box` mention a removed `tol` argument.
-- `README.md` still describes double-click launchers that have been removed. Launchers will be redone on a separate branch.
-- `pyproject.toml` still has pytest and coverage settings, and `.gitattributes` still has launcher rules.
+- The app is distributed only via Streamlit Community Cloud (link in `README.md`) or by cloning the repo and running `uv run streamlit run streamlit_app.py`. There are no launchers or zip downloads.
+- `pyproject.toml` still has pytest and coverage settings, and `.gitattributes` still has rules for the removed launchers.
 - `todo.txt` (git-ignored) holds the owner's roadmap. The owner only wants to review the solver logic and how the app uses it.
