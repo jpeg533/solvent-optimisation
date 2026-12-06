@@ -172,6 +172,8 @@ Hence, by setting $\mathbf{w^*}$ to have the updated weights $\lambda_i^*$, we h
 
 Note that this method for reducing the support can also be refitted as a proof of Carathéodory's theorem.
 
+In practice, we can continue with the reduction until $M$ has full column rank, as if it does not, then there exists a non-trivial null-space and so another reduction can be carried out following the above.
+
 ### Special Case if $\mathbf{t} \notin \text{Conv}(S)$
 We have shown that any convex combination of solvents can be achieved with at most $d + 1 (=4)$ points (solvents). However, if the target lies outside $\text{Conv}(S)$, then we can go one furhter and show that the optimal fitted point $\mathbf{b} = A^T\mathbf{w}$ that minimises $||\mathbf{b} - \mathbf{t}||_2^2$ can be achieved with a combination of at most $d$ points.
 
@@ -185,32 +187,48 @@ Here we show that if $\mathbf{t} \notin \text{Conv}(S)$, then the optimum point 
 
 __Proof__:
 
-Let $P = \text{Conv}(S)$ and suppose $\mathbf{t} \notin P$. Let $\mathbf{p} \in P$ be the optimum point such that $f(\mathbf{p}) \leq f(\mathbf{y})\ \forall\ \mathbf{y} \in P$.
+Let $P = \text{Conv}(S)$ and suppose $\mathbf{t} \notin P$. Let $\mathbf{p} \in P$ be an optimum point such that $f(\mathbf{p}) \leq f(\mathbf{y})\ \forall\ \mathbf{y} \in P$.
 
 Let $\mathbf{y} \in P$, then consider $\mathbf{b} = \mathbf{p} + \theta(\mathbf{y} - \mathbf{p})$, $\theta \in [0,1]$, the parameterised segment from $\mathbf{p}$ to $\mathbf{y}$.
 
 $\mathbf{b} \in P$ since $\mathbf{p}, \mathbf{y} \in P$ and $P$ is convex.
 
-Then let $\mathbf{a} = (\mathbf{t} - \mathbf{p})$. If $\mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) > 0$, then there exists some $\theta \in (0,1]$ such that $f(\mathbf{b}) < f(\mathbf{p})$. This is a contradiction by minimality of $\mathbf{p}$ on $f$ over $P$. Hence
+Let $\mathbf{a} = (\mathbf{t} - \mathbf{p})$. Then $\mathbf{b} - \mathbf{t} = \theta(\mathbf{y} - \mathbf{p}) - \mathbf{a}$, so expanding the square and using $f(\mathbf{p}) = ||\mathbf{a}||_2^2$ gives
 
 $$
-\mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) \leq 0 \implies \mathbf{a}\cdot\mathbf{y} \leq \mathbf{a}\cdot\mathbf{p}\ \ \forall\ \ \mathbf{y} \in P. \tag{5}
+f(\mathbf{b}) - f(\mathbf{p}) = \theta\Big(\theta||\mathbf{y} - \mathbf{p}||_2^2 - 2\,\mathbf{a}\cdot(\mathbf{y} - \mathbf{p})\Big). \tag{5}
 $$
 
-Since $\mathbf{a} \neq 0$ by the fact that $\mathbf{t} \notin P$, we can then define $H = \{\mathbf{x} : \mathbf{a}\cdot\mathbf{x} = \mathbf{a}\cdot\mathbf{p}\}$ to be the $(d-1)$ dimensional affine hyperplane.
+Suppose $s = \mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) > 0$. Then $\mathbf{y} \neq \mathbf{p}$, so $||\mathbf{y} - \mathbf{p}||_2^2 > 0$, and we may take $\theta = \min\left(1, s/||\mathbf{y} - \mathbf{p}||_2^2\right) \in (0, 1]$, the minimiser of (5) expressed as a function of $\theta \in (0, 1]$.
+
+For this $\theta$, $\theta||\mathbf{y} - \mathbf{p}||_2^2 \leq s < 2s$, so the bracket in (5) is negative and, as $\theta > 0$, $f(\mathbf{b}) < f(\mathbf{p})$. This is a contradiction by minimality of $\mathbf{p}$ on $f$ over $P$. Hence
+
+$$
+\mathbf{a}\cdot(\mathbf{y} - \mathbf{p}) \leq 0 \implies \mathbf{a}\cdot\mathbf{y} \leq \mathbf{a}\cdot\mathbf{p}\ \ \forall\ \ \mathbf{y} \in P. \tag{6}
+$$
+
+Since $\mathbf{p} \in P$ and $\mathbf{t} \notin P$, we have $\mathbf{p} \neq \mathbf{t}$, so $\mathbf{a} \neq 0$, and we can then define $H = \{\mathbf{x} : \mathbf{a}\cdot\mathbf{x} = \mathbf{a}\cdot\mathbf{p}\}$ to be the $(d-1)$ dimensional affine hyperplane.
 
 Since $\mathbf{p} \in P$, $\mathbf{p} = \sum_{i \in I}\lambda_i\mathbf{a}_i$, $\lambda_i > 0$, $\sum_{i \in I}\lambda_i = 1$, $\mathbf{a}_i \in S$. We now show that each $\mathbf{a_i} \in H$.
 
 Let $c = \mathbf{a}\cdot\mathbf{p}$. Then,
 
 $$
-c = \mathbf{a}\cdot\left(\sum_{i \in I}\lambda_i\mathbf{a}_i\right) = \sum_{i \in I}\lambda_i\mathbf{a}\cdot\mathbf{a}_i. \tag{6}
+c = \mathbf{a}\cdot\left(\sum_{i \in I}\lambda_i\mathbf{a}_i\right) = \sum_{i \in I}\lambda_i\mathbf{a}\cdot\mathbf{a}_i. \tag{7}
 $$
-We have $\mathbf{a}\cdot\mathbf{a}_i \leq c$ for all $i$ by (5), but, since $\sum_{i \in I}\lambda_i = 1$ and $\lambda_i > 0$, the only way (6) holds is if this bound is met exactly, so $\mathbf{a}\cdot\mathbf{a}_i = c$ for all $i$. Hence $\mathbf{a}_i \in H$ for all $i$.
+We have $\mathbf{a}\cdot\mathbf{a}_i \leq c$ for all $i$ by (6), but, since $\sum_{i \in I}\lambda_i = 1$ and $\lambda_i > 0$, the only way (7) holds is if this bound is met exactly, so $\mathbf{a}\cdot\mathbf{a}_i = c$ for all $i$. Hence $\mathbf{a}_i \in H$ for all $i$.
 
-Hence, $\mathbf{p}$ lies in the convex hull of some points in $H$, which is $(d-1)$ dimensional, so we can apply Caratheodory's theorem and get $\mathbf{p}$ expressed as a combination of $d$ points.
+Hence, $\mathbf{p}$ lies in the convex hull of some points in $H$, which is $(d-1)$ dimensional, so we can apply Caratheodory's theorem and get $\mathbf{p}$ expressed as a combination of $d$ points. $\square$
 
-Note that we can use the reduction from the previous section directly, even though we have $d$-dimensional vectors. This is because the column rank of the augmented matrix $M$ (4) is at most $(d-1)$.
+_We now show that the result holds with the tolerance box constraint._
+
+Here we show that if $\mathbf{t} \notin \text{Conv}(S)$, then the optimum point $\mathbf{p} \in \text{Conv}(S) \cap B$, which minimises $f(\mathbf{y}) = ||\mathbf{y} - \mathbf{t}||_2^2,$ can be achieved with at most $d$ points in $S$.
+
+__Proof__:
+
+Let $P = \text{Conv}(S)$ and let $Q = P \cap B \neq \empty$. Suppose $\mathbf{t} \notin P$. Let $\mathbf{p} \in Q$ be the optimum point such that $f(\mathbf{p}) \leq f(\mathbf{y})\ \forall\ \mathbf{y} \in Q$.
+
+Note that we can use the reduction from the previous section directly, even though we have $d$-dimensional vectors. This is because the column rank of the augmented matrix $M$ (4) will be at most $d$ when points are in $H$.
 
 ## Combinations with Fewer Components
 This reduction does not apply to fewer components, and so if we desire a combination fewer than $d+1$ vectors from $S$, we must use an alternative approach. This is done by the following:
