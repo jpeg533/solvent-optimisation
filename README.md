@@ -1,5 +1,11 @@
 # Solvent Optimiser
 
+## Published Solvent Optimisation Scripts
+
+The python scripts used in conjunction with the publication: DOI: XX are available in the folder PaperResources. Improvements since the release of the paper are available below and should be easier to use and don't require a local installation of Python.
+
+## Upated Solvent Optimisation Application
+
 Find solvent blends whose Hansen solubility parameters (δD, δP, δH) are as close as possible to a target. The maths is in [docs/theory.md](docs/theory.md).
 
 ## Use the app online
